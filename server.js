@@ -1,16 +1,6 @@
 const express = require('express');
 const multer = require('multer');
 const { MongoClient } = require('mongodb');
-const {
-  default: makeWASocket,
-  DisconnectReason,
-  initAuthCreds,
-  BufferJSON,
-  proto,
-  prepareWAMessageMedia,
-  generateWAMessageFromContent,
-  fetchLatestBaileysVersion
-} = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const { execFile } = require('child_process');
 const fs = require('fs');
@@ -36,6 +26,7 @@ app.use(express.json());
 const pendingStickers = new Map();
 const dailyLimits = new Map();
 let sock = null;
+let baileysMod = null;
 let mongoClient = null;
 let botConnected = false;
 let lastPairingCode = null;
@@ -70,28 +61,14 @@ function cleanupFiles(files) {
   }
 }
 
-async function getLiveWaVersion() {
-  try {
-    const r = await fetch(
-      'https://raw.githubusercontent.com/WhiskeySockets/Baileys/master/src/Defaults/baileys-version.json'
-    );
-    if (r.ok) {
-      const data = await r.json();
-      if (Array.isArray(data?.version) && data.version.length === 3) {
-        return data.version;
-      }
-    }
-  } catch (_) {}
-
-  try {
-    const latest = await fetchLatestBaileysVersion();
-    if (Array.isArray(latest?.version)) return latest.version;
-  } catch (_) {}
-
-  return [2, 3000, 1027934701];
+async function getBaileys() {
+  if (!baileysMod) {
+    baileysMod = await import('baileys');
+  }
+  return baileysMod;
 }
 
-async function useMongoAuthState(collection) {
+async function useMongoAuthState(collection, initAuthCreds, BufferJSON, proto) {
   const writeData = async (data, id) => {
     await collection.updateOne(
       { _id: id },
@@ -148,6 +125,7 @@ async function useMongoAuthState(collection) {
 }
 
 async function sendAudioSticker(jid, webpBuffer, oggBuffer) {
+  const { prepareWAMessageMedia, generateWAMessageFromContent } = await getBaileys();
   const stickerMedia = await prepareWAMessageMedia(
     { sticker: webpBuffer },
     { upload: sock.waUploadToServer }
@@ -171,7 +149,7 @@ async function sendAudioSticker(jid, webpBuffer, oggBuffer) {
   await sock.relayMessage(jid, msg.message, { messageId: msg.key.id });
 }
 
-async function startWhatsAppBot(forceReset = false) {
+async function startWhatsAppBot() {
   if (isStarting) return;
   isStarting = true;
   if (retryTimer) {
@@ -187,6 +165,16 @@ async function startWhatsAppBot(forceReset = false) {
       return;
     }
 
+    const baileys = await getBaileys();
+    const makeWASocket = baileys.default?.default || baileys.default || baileys.makeWASocket;
+    const {
+      initAuthCreds,
+      BufferJSON,
+      proto,
+      fetchLatestBaileysVersion,
+      Browsers
+    } = baileys;
+
     if (sock) {
       try { sock.end(); } catch (_) {}
       sock = null;
@@ -198,21 +186,22 @@ async function startWhatsAppBot(forceReset = false) {
     }
 
     const collection = mongoClient.db('stickerbot').collection('auth_state');
-    if (forceReset) {
-      await collection.deleteMany({});
-      lastPairingCode = null;
-    }
+    const { state, saveCreds } = await useMongoAuthState(collection, initAuthCreds, BufferJSON, proto);
 
-    const { state, saveCreds } = await useMongoAuthState(collection);
-    const version = await getLiveWaVersion();
-    activeVersion = version.join('.');
-    console.log('Conectando con version WA:', activeVersion);
+    let version;
+    try {
+      const latest = await fetchLatestBaileysVersion();
+      version = latest.version;
+    } catch (_) {}
+
+    activeVersion = version ? version.join('.') : 'v7-default';
+    console.log('Conectando con Baileys v7, version WA:', activeVersion);
 
     sock = makeWASocket({
-      version,
+      ...(version ? { version } : {}),
       auth: state,
       logger: pino({ level: 'silent' }),
-      browser: ['Ubuntu', 'Chrome', '20.0.04'],
+      browser: Browsers.ubuntu('Chrome'),
       printQRInTerminal: false,
       connectTimeoutMs: 60000,
       keepAliveIntervalMs: 25000
@@ -254,11 +243,12 @@ async function startWhatsAppBot(forceReset = false) {
       } else if (connection === 'close') {
         botConnected = false;
         const statusCode = lastDisconnect?.error?.output?.statusCode;
-        const waitMs = statusCode === 405 ? 45000 : pairingRequested ? 90000 : 10000;
-        lastError = `Conexion cerrada (${statusCode || 'red'}). Reintentando en ${waitMs / 1000}s...`;
+        const reason = lastDisconnect?.error?.message || '';
+        const waitMs = pairingRequested ? 90000 : 30000;
+        lastError = `Conexion cerrada (${statusCode || 'red'} ${reason}). Reintentando en ${waitMs / 1000}s...`;
         console.log(lastError);
         retryTimer = setTimeout(() => {
-          if (myRunId === runId) startWhatsAppBot(false);
+          if (myRunId === runId) startWhatsAppBot();
         }, waitMs);
       }
     });
@@ -316,7 +306,7 @@ async function startWhatsAppBot(forceReset = false) {
     lastError = err.message;
     console.error('Error iniciando bot:', err.message);
     retryTimer = setTimeout(() => {
-      if (myRunId === runId) startWhatsAppBot(false);
+      if (myRunId === runId) startWhatsAppBot();
     }, 15000);
   } finally {
     isStarting = false;
@@ -331,70 +321,6 @@ app.get('/health', (req, res) => {
     pairingCode: lastPairingCode,
     lastError
   });
-});
-
-app.post('/api/new-code', async (req, res) => {
-  startWhatsAppBot(true).catch(() => {});
-  res.json({ ok: true });
-});
-
-app.get('/vincular', (req, res) => {
-  res.send(`<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vincular WhatsApp</title>
-  <style>
-    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; }
-    .box { background: #1e293b; padding: 28px; border-radius: 16px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
-    .code { font-size: 2.2rem; font-weight: 800; letter-spacing: 3px; color: #4ade80; background: #0f172a; padding: 16px; border-radius: 12px; margin: 16px 0; border: 1px solid #334155; }
-    .btn { background: #334155; color: #f8fafc; border: none; padding: 12px 18px; border-radius: 10px; font-weight: 600; cursor: pointer; margin-top: 8px; }
-    .ok { background: #16a34a; color: #fff; padding: 16px; border-radius: 12px; font-weight: 700; }
-    .err { color: #fbbf24; font-size: 0.85rem; margin-top: 10px; }
-    .ver { color: #64748b; font-size: 0.75rem; margin-top: 10px; }
-    a.go { display: inline-block; margin-top: 16px; background: #22c55e; color: #052e16; padding: 12px 20px; border-radius: 10px; text-decoration: none; font-weight: 700; }
-  </style>
-</head>
-<body>
-  <div class="box">
-    <h2>Vincular WhatsApp Bot</h2>
-    <div id="pairArea">
-      <p style="color:#cbd5e1;font-size:0.92rem;">En tu WhatsApp de Filipinas ve a <b>Dispositivos vinculados → Vincular con el número de teléfono</b> e ingresa este código:</p>
-      <div class="code" id="codeBox">Generando...</div>
-      <button class="btn" onclick="pedirNuevo()">Pedir nuevo código</button>
-      <div class="err" id="errBox"></div>
-      <div class="ver" id="verBox"></div>
-    </div>
-    <div id="doneArea" style="display:none;">
-      <div class="ok">BOT CONECTADO EXITOSAMENTE</div>
-      <a href="/" class="go">Ir a crear Stickers con Audio</a>
-    </div>
-  </div>
-  <script>
-    async function pedirNuevo() {
-      document.getElementById('codeBox').textContent = 'Generando...';
-      await fetch('/api/new-code', { method: 'POST' });
-    }
-    async function check() {
-      try {
-        var r = await fetch('/health');
-        var d = await r.json();
-        if (d.botConnected) {
-          document.getElementById('pairArea').style.display = 'none';
-          document.getElementById('doneArea').style.display = 'block';
-          return;
-        }
-        if (d.pairingCode) document.getElementById('codeBox').textContent = d.pairingCode;
-        document.getElementById('errBox').textContent = d.lastError || '';
-        document.getElementById('verBox').textContent = d.version ? 'WA v' + d.version : '';
-      } catch (e) {}
-    }
-    check();
-    setInterval(check, 2500);
-  </script>
-</body>
-</html>`);
 });
 
 app.post(
