@@ -53,6 +53,14 @@ function cleanupFiles(files) {
   }
 }
 
+function destroySocket() {
+  if (!sock) return;
+  try { sock.ev.removeAllListeners(); } catch (_) {}
+  try { sock.ws?.close(); } catch (_) {}
+  try { sock.end(undefined); } catch (_) {}
+  sock = null;
+}
+
 async function getBaileys() {
   if (!baileysMod) {
     baileysMod = await import('baileys');
@@ -80,9 +88,6 @@ async function useMongoAuthState(collection, initAuthCreds, BufferJSON, proto, f
     const doc = await collection.findOne({ _id: id });
     return doc ? JSON.parse(doc.data, BufferJSON.reviver) : null;
   };
-  const removeData = async (id) => {
-    await collection.deleteOne({ _id: id });
-  };
 
   let creds = forceClean ? null : await readData('creds');
   if (!creds || (!creds.registered && !creds.me)) {
@@ -96,27 +101,44 @@ async function useMongoAuthState(collection, initAuthCreds, BufferJSON, proto, f
       keys: {
         get: async (type, ids) => {
           const data = {};
-          await Promise.all(
-            ids.map(async (id) => {
-              let value = await readData(`${type}-${id}`);
-              if (type === 'app-state-sync-key' && value) {
-                value = proto.Message.AppStateSyncKeyData.fromObject(value);
-              }
-              data[id] = value;
-            })
-          );
+          if (!ids || ids.length === 0) return data;
+          const dbIds = ids.map((id) => `${type}-${id}`);
+          const docs = await collection.find({ _id: { $in: dbIds } }).toArray();
+          const map = new Map(docs.map((d) => [d._id, d.data]));
+          for (const id of ids) {
+            const raw = map.get(`${type}-${id}`);
+            let value = raw ? JSON.parse(raw, BufferJSON.reviver) : null;
+            if (type === 'app-state-sync-key' && value) {
+              value = proto.Message.AppStateSyncKeyData.fromObject(value);
+            }
+            data[id] = value;
+          }
           return data;
         },
         set: async (data) => {
-          const tasks = [];
+          const ops = [];
           for (const category in data) {
             for (const id in data[category]) {
               const value = data[category][id];
               const key = `${category}-${id}`;
-              tasks.push(value ? writeData(value, key) : removeData(key));
+              if (value) {
+                ops.push({
+                  updateOne: {
+                    filter: { _id: key },
+                    update: { $set: { data: JSON.stringify(value, BufferJSON.replacer) } },
+                    upsert: true
+                  }
+                });
+              } else {
+                ops.push({
+                  deleteOne: { filter: { _id: key } }
+                });
+              }
             }
           }
-          await Promise.all(tasks);
+          if (ops.length > 0) {
+            await collection.bulkWrite(ops, { ordered: false });
+          }
         }
       }
     },
@@ -125,28 +147,29 @@ async function useMongoAuthState(collection, initAuthCreds, BufferJSON, proto, f
 }
 
 async function sendAudioSticker(jid, webpBuffer, oggBuffer) {
-  const { prepareWAMessageMedia, generateWAMessageFromContent } = await getBaileys();
-  const stickerMedia = await prepareWAMessageMedia(
-    { sticker: webpBuffer },
-    { upload: sock.waUploadToServer }
-  );
-  const audioMedia = await prepareWAMessageMedia(
-    { audio: oggBuffer, mimetype: 'audio/ogg; codecs=opus' },
-    { upload: sock.waUploadToServer }
-  );
+  const sentSticker = await sock.sendMessage(jid, {
+    sticker: webpBuffer
+  });
 
-  stickerMedia.stickerMessage.isAnimated = true;
-  if (audioMedia.audioMessage) {
-    stickerMedia.stickerMessage.audioMessage = audioMedia.audioMessage;
+  await new Promise((r) => setTimeout(r, 600));
+
+  try {
+    await sock.sendMessage(
+      jid,
+      {
+        audio: oggBuffer,
+        mimetype: 'audio/ogg; codecs=opus',
+        ptt: true
+      },
+      sentSticker ? { quoted: sentSticker } : undefined
+    );
+  } catch (_) {
+    await sock.sendMessage(jid, {
+      audio: oggBuffer,
+      mimetype: 'audio/ogg; codecs=opus',
+      ptt: true
+    });
   }
-
-  const msg = generateWAMessageFromContent(
-    jid,
-    { stickerMessage: stickerMedia.stickerMessage },
-    { userJid: sock.user.id }
-  );
-
-  await sock.relayMessage(jid, msg.message, { messageId: msg.key.id });
 }
 
 async function startWhatsAppBot(usePairingCode = false, forceClean = false) {
@@ -169,10 +192,7 @@ async function startWhatsAppBot(usePairingCode = false, forceClean = false) {
     const makeWASocket = baileys.makeWASocket || baileys.default?.default || baileys.default;
     const { initAuthCreds, BufferJSON, proto, Browsers, DisconnectReason } = baileys;
 
-    if (sock) {
-      try { sock.end(); } catch (_) {}
-      sock = null;
-    }
+    destroySocket();
 
     const collection = await getCollection();
     const { state, saveCreds } = await useMongoAuthState(
@@ -188,8 +208,14 @@ async function startWhatsAppBot(usePairingCode = false, forceClean = false) {
       logger: pino({ level: 'silent' }),
       browser: Browsers.ubuntu('Chrome'),
       printQRInTerminal: false,
+      syncFullHistory: false,
+      shouldSyncHistoryMessage: () => false,
+      markOnlineOnConnect: false,
+      emitOwnEvents: false,
       connectTimeoutMs: 60000,
-      keepAliveIntervalMs: 25000
+      defaultQueryTimeoutMs: 60000,
+      keepAliveIntervalMs: 15000,
+      retryRequestDelayMs: 2000
     });
 
     let savePromise = Promise.resolve();
@@ -238,6 +264,7 @@ async function startWhatsAppBot(usePairingCode = false, forceClean = false) {
         botConnected = false;
         await savePromise;
         const statusCode = lastDisconnect?.error?.output?.statusCode;
+        const reason = lastDisconnect?.error?.message || '';
 
         if (statusCode === DisconnectReason.loggedOut || statusCode === 401 || statusCode === 403) {
           await collection.deleteMany({});
@@ -262,11 +289,12 @@ async function startWhatsAppBot(usePairingCode = false, forceClean = false) {
           return;
         }
 
-        const waitMs = usePairingCode ? 60000 : 4000;
-        statusMessage = `Reconectando (${statusCode || 'esperando QR'})...`;
+        const hasSession = Boolean(state.creds.registered || state.creds.me);
+        const waitMs = hasSession ? 2500 : usePairingCode ? 60000 : 4000;
+        statusMessage = `Reconectando (${statusCode || reason || 'red'})...`;
         console.log(statusMessage);
         retryTimer = setTimeout(() => {
-          if (myRunId === runId) startWhatsAppBot(false, !state.creds.registered && !state.creds.me);
+          if (myRunId === runId) startWhatsAppBot(false, !hasSession);
         }, waitMs);
       }
     });
@@ -275,7 +303,7 @@ async function startWhatsAppBot(usePairingCode = false, forceClean = false) {
     console.error('Error iniciando bot:', err.message);
     retryTimer = setTimeout(() => {
       if (myRunId === runId) startWhatsAppBot(false, false);
-    }, 5000);
+    }, 3000);
   } finally {
     isStarting = false;
   }
@@ -399,7 +427,7 @@ app.post(
 
       if (!botConnected || !sock) {
         cleanupFiles(tempFiles);
-        return res.status(503).json({ error: 'El bot no está vinculado aún. Entra a /vincular primero.' });
+        return res.status(503).json({ error: 'El bot aún se está reconectando. Espera 5 segundos y vuelve a intentar.' });
       }
 
       if (videoFile) {
