@@ -30,8 +30,6 @@ let baileysMod = null;
 let mongoClient = null;
 let botConnected = false;
 let lastPairingCode = null;
-let lastError = null;
-let activeVersion = '';
 let isStarting = false;
 let runId = 0;
 let retryTimer = null;
@@ -160,20 +158,13 @@ async function startWhatsAppBot() {
 
   try {
     if (!MONGODB_URI) {
-      lastError = 'Falta MONGODB_URI';
-      console.error(lastError);
+      console.error('Falta MONGODB_URI');
       return;
     }
 
     const baileys = await getBaileys();
-    const makeWASocket = baileys.default?.default || baileys.default || baileys.makeWASocket;
-    const {
-      initAuthCreds,
-      BufferJSON,
-      proto,
-      fetchLatestBaileysVersion,
-      Browsers
-    } = baileys;
+    const makeWASocket = baileys.makeWASocket || baileys.default?.default || baileys.default;
+    const { initAuthCreds, BufferJSON, proto, Browsers } = baileys;
 
     if (sock) {
       try { sock.end(); } catch (_) {}
@@ -188,17 +179,7 @@ async function startWhatsAppBot() {
     const collection = mongoClient.db('stickerbot').collection('auth_state');
     const { state, saveCreds } = await useMongoAuthState(collection, initAuthCreds, BufferJSON, proto);
 
-    let version;
-    try {
-      const latest = await fetchLatestBaileysVersion();
-      version = latest.version;
-    } catch (_) {}
-
-    activeVersion = version ? version.join('.') : 'v7-default';
-    console.log('Conectando con Baileys v7, version WA:', activeVersion);
-
     sock = makeWASocket({
-      ...(version ? { version } : {}),
       auth: state,
       logger: pino({ level: 'silent' }),
       browser: Browsers.ubuntu('Chrome'),
@@ -223,30 +204,25 @@ async function startWhatsAppBot() {
           const code = await sock.requestPairingCode(BOT_PHONE);
           const formatted = code?.match(/.{1,4}/g)?.join('-') || code;
           lastPairingCode = formatted;
-          lastError = null;
           console.log('==============================================');
           console.log('CODIGO DE VINCULACION WHATSAPP:', formatted);
           console.log('==============================================');
         } catch (err) {
           pairingRequested = false;
-          lastError = 'Error generando codigo: ' + err.message;
-          console.error(lastError);
+          console.error('Error generando codigo:', err.message);
         }
       }
 
       if (connection === 'open') {
         botConnected = true;
         lastPairingCode = null;
-        lastError = null;
         await saveCreds();
         console.log('BOT CONECTADO EXITOSAMENTE A WHATSAPP');
       } else if (connection === 'close') {
         botConnected = false;
         const statusCode = lastDisconnect?.error?.output?.statusCode;
-        const reason = lastDisconnect?.error?.message || '';
-        const waitMs = pairingRequested ? 90000 : 30000;
-        lastError = `Conexion cerrada (${statusCode || 'red'} ${reason}). Reintentando en ${waitMs / 1000}s...`;
-        console.log(lastError);
+        const waitMs = pairingRequested ? 90000 : 20000;
+        console.log(`Conexion cerrada (${statusCode || 'red'}). Reintentando en ${waitMs / 1000}s...`);
         retryTimer = setTimeout(() => {
           if (myRunId === runId) startWhatsAppBot();
         }, waitMs);
@@ -303,7 +279,6 @@ async function startWhatsAppBot() {
       }
     });
   } catch (err) {
-    lastError = err.message;
     console.error('Error iniciando bot:', err.message);
     retryTimer = setTimeout(() => {
       if (myRunId === runId) startWhatsAppBot();
@@ -317,9 +292,7 @@ app.get('/health', (req, res) => {
   res.json({
     ok: true,
     botConnected,
-    version: activeVersion,
-    pairingCode: lastPairingCode,
-    lastError
+    pairingCode: lastPairingCode
   });
 });
 
