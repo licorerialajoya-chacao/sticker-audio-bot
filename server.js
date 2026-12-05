@@ -23,8 +23,6 @@ const upload = multer({
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.json());
 
-const pendingStickers = new Map();
-const dailyLimits = new Map();
 let sock = null;
 let baileysMod = null;
 let mongoClient = null;
@@ -34,13 +32,6 @@ let isStarting = false;
 let runId = 0;
 let retryTimer = null;
 let sendQueue = Promise.resolve();
-
-setInterval(() => {
-  const now = Date.now();
-  for (const [code, item] of pendingStickers.entries()) {
-    if (item.expiresAt < now) pendingStickers.delete(code);
-  }
-}, 60 * 1000);
 
 function runFFmpeg(args) {
   return new Promise((resolve, reject) => {
@@ -257,56 +248,6 @@ async function startWhatsAppBot(isBoot = true) {
         }, 5000);
       }
     });
-
-    sock.ev.on('messages.upsert', async ({ messages, type }) => {
-      if (type !== 'notify') return;
-      for (const m of messages) {
-        if (!m.message || m.key.fromMe) continue;
-        const jid = m.key.remoteJid;
-        if (!jid || jid.endsWith('@g.us')) continue;
-
-        const text = (
-          m.message.conversation ||
-          m.message.extendedTextMessage?.text ||
-          ''
-        ).trim().toUpperCase();
-
-        const match = text.match(/STK-[A-Z0-9]{4,6}/);
-        if (!match) continue;
-
-        const code = match[0];
-        const item = pendingStickers.get(code);
-
-        if (!item) {
-          await sock.sendMessage(jid, {
-            text: 'Ese codigo ya vencio o no existe. Crea uno nuevo en la web.'
-          });
-          continue;
-        }
-
-        const today = new Date().toISOString().slice(0, 10);
-        const userKey = `${jid}_${today}`;
-        const count = dailyLimits.get(userKey) || 0;
-        if (count >= 10) {
-          await sock.sendMessage(jid, {
-            text: 'Alcanzaste el limite de 10 stickers por hoy. Vuelve manana.'
-          });
-          continue;
-        }
-
-        pendingStickers.delete(code);
-        dailyLimits.set(userKey, count + 1);
-
-        sendQueue = sendQueue.then(async () => {
-          try {
-            await sendAudioSticker(jid, item.webp, item.ogg);
-            await new Promise((r) => setTimeout(r, 3500));
-          } catch (err) {
-            console.error('Error enviando sticker:', err.message);
-          }
-        });
-      }
-    });
   } catch (err) {
     console.error('Error iniciando bot:', err.message);
     retryTimer = setTimeout(() => {
@@ -336,6 +277,7 @@ app.post(
     const videoFile = req.files?.video?.[0];
     const imageFile = req.files?.image?.[0];
     const audioFile = req.files?.audio?.[0];
+    const targetPhone = (req.body?.phone || '').replace(/\D/g, '');
 
     const id = crypto.randomBytes(3).toString('hex').toUpperCase();
     const outWebp = path.join(TMP_DIR, `${id}.webp`);
@@ -343,6 +285,16 @@ app.post(
     const tempFiles = [videoFile?.path, imageFile?.path, audioFile?.path, outWebp, outOgg];
 
     try {
+      if (!targetPhone || targetPhone.length < 10) {
+        cleanupFiles(tempFiles);
+        return res.status(400).json({ error: 'Escribe tu número de WhatsApp completo con código de país (ejemplo: 584121234567).' });
+      }
+
+      if (!botConnected || !sock) {
+        cleanupFiles(tempFiles);
+        return res.status(503).json({ error: 'El bot aún se está conectando. Espera 10 segundos y vuelve a intentarlo.' });
+      }
+
       if (videoFile) {
         await runFFmpeg([
           '-y', '-i', videoFile.path,
@@ -382,19 +334,33 @@ app.post(
       const oggBuffer = fs.readFileSync(outOgg);
       cleanupFiles(tempFiles);
 
-      const code = `STK-${id}`;
-      pendingStickers.set(code, {
-        webp: webpBuffer,
-        ogg: oggBuffer,
-        expiresAt: Date.now() + 15 * 60 * 1000
+      let targetJid = `${targetPhone}@s.whatsapp.net`;
+      try {
+        const [waInfo] = await sock.onWhatsApp(targetPhone);
+        if (waInfo) {
+          if (!waInfo.exists) {
+            return res.status(400).json({ error: 'Ese número no tiene WhatsApp activo. Revisa el código de país.' });
+          }
+          if (waInfo.jid) targetJid = waInfo.jid;
+        }
+      } catch (_) {}
+
+      await new Promise((resolve, reject) => {
+        sendQueue = sendQueue.then(async () => {
+          try {
+            await sendAudioSticker(targetJid, webpBuffer, oggBuffer);
+            resolve();
+          } catch (err) {
+            reject(err);
+          }
+        });
       });
 
-      const waUrl = `https://wa.me/${BOT_PHONE}?text=${encodeURIComponent(code)}`;
-      res.json({ ok: true, code, waUrl });
+      res.json({ ok: true, sentTo: targetPhone });
     } catch (err) {
       cleanupFiles(tempFiles);
-      console.error('Error FFmpeg:', err.message);
-      res.status(500).json({ error: 'No se pudo procesar el archivo. Verifica que tenga sonido.' });
+      console.error('Error creando/enviando sticker:', err.message);
+      res.status(500).json({ error: 'No se pudo convertir o enviar el sticker. Verifica que el archivo tenga sonido.' });
     }
   }
 );
