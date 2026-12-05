@@ -8,8 +8,7 @@ const {
   BufferJSON,
   proto,
   prepareWAMessageMedia,
-  generateWAMessageFromContent,
-  Browsers
+  generateWAMessageFromContent
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const { execFile } = require('child_process');
@@ -40,6 +39,7 @@ let mongoClient = null;
 let botConnected = false;
 let lastQr = null;
 let lastError = null;
+let activeWaVersion = '';
 let sendQueue = Promise.resolve();
 
 setInterval(() => {
@@ -67,18 +67,28 @@ function cleanupFiles(files) {
 }
 
 async function getWaVersion() {
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+    'Accept': '*/*',
+    'Accept-Language': 'en-US,en;q=0.9'
+  };
+
   try {
-    const resp = await fetch('https://web.whatsapp.com/', {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        'Accept': 'text/html'
-      }
-    });
+    const resp = await fetch('https://web.whatsapp.com/sw.js', { headers });
     const text = await resp.text();
-    const match = text.match(/client_revision\\?"\s*:\s*(\d+)/) || text.match(/2\.3000\.(\d{9,11})/);
+    const match = text.match(/client_revision["']?\s*:\s*(\d+)/);
     if (match) return [2, 3000, Number(match[1])];
   } catch (_) {}
-  return undefined;
+
+  try {
+    const r = await fetch('https://web.whatsapp.com/check-update?version=2.3000.1025000000&platform=web', { headers });
+    const data = await r.json();
+    if (data?.currentVersion) {
+      return data.currentVersion.split('.').map(Number);
+    }
+  } catch (_) {}
+
+  return [2, 3000, 1030627514];
 }
 
 async function useMongoAuthState(collection) {
@@ -176,12 +186,16 @@ async function startWhatsAppBot() {
     const collection = mongoClient.db('stickerbot').collection('auth_state');
     const { state, saveCreds } = await useMongoAuthState(collection);
     const version = await getWaVersion();
+    activeWaVersion = version.join('.');
+    console.log('Conectando con version WA:', activeWaVersion);
 
     sock = makeWASocket({
-      ...(version ? { version } : {}),
+      version,
       auth: state,
       logger: pino({ level: 'silent' }),
-      browser: Browsers.ubuntu('Chrome'),
+      browser: ['Windows', 'Chrome', '134.0.0'],
+      syncFullHistory: false,
+      markOnlineOnConnect: false,
       printQRInTerminal: false,
       connectTimeoutMs: 60000,
       keepAliveIntervalMs: 25000
@@ -208,7 +222,7 @@ async function startWhatsAppBot() {
         const statusCode = lastDisconnect?.error?.output?.statusCode;
         lastError = `Reconectando (código ${statusCode || 'red'})...`;
         console.log('Conexion cerrada, codigo:', statusCode);
-        setTimeout(startWhatsAppBot, 4000);
+        setTimeout(startWhatsAppBot, 5000);
       }
     });
 
@@ -272,6 +286,7 @@ app.get('/health', (req, res) => {
   res.json({
     ok: true,
     botConnected,
+    waVersion: activeWaVersion,
     qr: lastQr,
     lastError
   });
@@ -284,6 +299,7 @@ app.get('/vincular', (req, res) => {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vincular WhatsApp Bot</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode/1.5.1/qrcode.min.js"></script>
   <style>
     body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; }
     .box { background: #1e293b; padding: 28px; border-radius: 16px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
@@ -291,6 +307,7 @@ app.get('/vincular', (req, res) => {
     #qrImg { width: 236px; height: 236px; display: none; }
     .ok { background: #16a34a; color: #fff; padding: 16px; border-radius: 12px; font-weight: 700; font-size: 1.1rem; }
     .err { color: #fbbf24; font-size: 0.85rem; margin-top: 8px; }
+    .ver { color: #64748b; font-size: 0.75rem; margin-top: 10px; }
     a.btn { display: inline-block; margin-top: 16px; background: #22c55e; color: #052e16; padding: 12px 20px; border-radius: 10px; text-decoration: none; font-weight: 700; }
   </style>
 </head>
@@ -304,6 +321,7 @@ app.get('/vincular', (req, res) => {
         <img id="qrImg" alt="QR WhatsApp" />
       </div>
       <div id="errText" class="err"></div>
+      <div id="verText" class="ver"></div>
     </div>
     <div id="doneArea" style="display:none;">
       <div class="ok">BOT CONECTADO EXITOSAMENTE</div>
@@ -312,6 +330,12 @@ app.get('/vincular', (req, res) => {
   </div>
   <script>
     var lastRenderedQr = '';
+    function showQrUrl(url) {
+      document.getElementById('qrLoading').style.display = 'none';
+      var img = document.getElementById('qrImg');
+      img.src = url;
+      img.style.display = 'block';
+    }
     async function check() {
       try {
         var r = await fetch('/health');
@@ -322,12 +346,16 @@ app.get('/vincular', (req, res) => {
           return;
         }
         document.getElementById('errText').textContent = d.lastError || '';
+        document.getElementById('verText').textContent = d.waVersion ? 'WA v' + d.waVersion : '';
         if (d.qr && d.qr !== lastRenderedQr) {
           lastRenderedQr = d.qr;
-          document.getElementById('qrLoading').style.display = 'none';
-          var img = document.getElementById('qrImg');
-          img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(d.qr);
-          img.style.display = 'block';
+          if (window.QRCode) {
+            QRCode.toDataURL(d.qr, { width: 240, margin: 1 }, function (err, url) {
+              if (!err && url) showQrUrl(url);
+            });
+          } else {
+            showQrUrl('https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(d.qr));
+          }
         }
       } catch (e) {}
     }
