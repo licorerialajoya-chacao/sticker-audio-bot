@@ -9,7 +9,7 @@ const {
   proto,
   prepareWAMessageMedia,
   generateWAMessageFromContent,
-  fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   Browsers
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
@@ -67,6 +67,28 @@ function cleanupFiles(files) {
   }
 }
 
+async function getWaVersion() {
+  try {
+    if (typeof fetchLatestWaWebVersion === 'function') {
+      const res = await fetchLatestWaWebVersion({});
+      if (res?.version) return res.version;
+    }
+  } catch (_) {}
+
+  try {
+    const resp = await fetch('https://web.whatsapp.com/sw.js', {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+      }
+    });
+    const text = await resp.text();
+    const match = text.match(/"client_revision"\s*:\s*(\d+)/);
+    if (match) return [2, 3000, Number(match[1])];
+  } catch (_) {}
+
+  return undefined;
+}
+
 async function useMongoAuthState(collection) {
   const writeData = async (data, id) => {
     await collection.updateOne(
@@ -83,7 +105,11 @@ async function useMongoAuthState(collection) {
     await collection.deleteOne({ _id: id });
   };
 
-  const creds = (await readData('creds')) || initAuthCreds();
+  let creds = await readData('creds');
+  if (!creds || !creds.registered) {
+    await collection.deleteMany({});
+    creds = initAuthCreds();
+  }
 
   return {
     state: {
@@ -157,18 +183,17 @@ async function startWhatsAppBot() {
 
     const collection = mongoClient.db('stickerbot').collection('auth_state');
     const { state, saveCreds } = await useMongoAuthState(collection);
+    const version = await getWaVersion();
 
-    let version;
-    try {
-      const latest = await fetchLatestBaileysVersion();
-      version = latest.version;
-    } catch (_) {}
+    if (version) {
+      console.log('Conectando con version WA:', version.join('.'));
+    }
 
     sock = makeWASocket({
       ...(version ? { version } : {}),
       auth: state,
       logger: pino({ level: 'silent' }),
-      browser: Browsers.ubuntu('Chrome'),
+      browser: Browsers.macOS('Desktop'),
       printQRInTerminal: false,
       connectTimeoutMs: 60000,
       keepAliveIntervalMs: 25000
@@ -182,7 +207,7 @@ async function startWhatsAppBot() {
       if (qr) {
         lastQr = qr;
         lastError = null;
-        console.log('Nuevo QR generado listo para escanear en /vincular');
+        console.log('QR listo en /vincular');
       }
 
       if (connection === 'open') {
@@ -196,9 +221,10 @@ async function startWhatsAppBot() {
         lastError = `Reconectando (código ${statusCode || 'red'})...`;
         console.log('Conexion cerrada, codigo:', statusCode);
         if (statusCode !== DisconnectReason.loggedOut) {
-          setTimeout(startWhatsAppBot, 4000);
+          setTimeout(startWhatsAppBot, 5000);
         } else {
-          lastError = 'Sesión cerrada en WhatsApp. Borra auth_state en MongoDB.';
+          lastError = 'Sesión cerrada en WhatsApp. Recargando...';
+          setTimeout(startWhatsAppBot, 5000);
         }
       }
     });
@@ -304,6 +330,12 @@ app.get('/vincular', (req, res) => {
   </div>
   <script>
     var lastRenderedQr = '';
+    function showQrUrl(url) {
+      document.getElementById('qrLoading').style.display = 'none';
+      var img = document.getElementById('qrImg');
+      img.src = url;
+      img.style.display = 'block';
+    }
     async function check() {
       try {
         var r = await fetch('/health');
@@ -314,16 +346,15 @@ app.get('/vincular', (req, res) => {
           return;
         }
         document.getElementById('errText').textContent = d.lastError || '';
-        if (d.qr && d.qr !== lastRenderedQr && window.QRCode) {
+        if (d.qr && d.qr !== lastRenderedQr) {
           lastRenderedQr = d.qr;
-          QRCode.toDataURL(d.qr, { width: 230, margin: 1 }, function (err, url) {
-            if (!err && url) {
-              document.getElementById('qrLoading').style.display = 'none';
-              var img = document.getElementById('qrImg');
-              img.src = url;
-              img.style.display = 'block';
-            }
-          });
+          if (window.QRCode) {
+            QRCode.toDataURL(d.qr, { width: 230, margin: 1 }, function (err, url) {
+              if (!err && url) showQrUrl(url);
+            });
+          } else {
+            showQrUrl('https://api.qrserver.com/v1/create-qr-code/?size=230x230&data=' + encodeURIComponent(d.qr));
+          }
         }
       } catch (e) {}
     }
