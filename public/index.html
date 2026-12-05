@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stickers con Audio para WhatsApp</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; padding: 20px; background: #0f172a; color: #f8fafc;
+      display: flex; justify-content: center; align-items: center; min-height: 100vh;
+    }
+    .card {
+      width: 100%; max-width: 440px; background: #1e293b; border-radius: 18px;
+      padding: 24px; box-shadow: 0 12px 30px rgba(0,0,0,0.4);
+    }
+    h1 { font-size: 1.4rem; margin: 0 0 8px; text-align: center; }
+    p.sub { color: #94a3b8; font-size: 0.9rem; text-align: center; margin: 0 0 20px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+    .tab {
+      flex: 1; padding: 10px; border: none; border-radius: 10px; cursor: pointer;
+      background: #334155; color: #cbd5e1; font-weight: 600;
+    }
+    .tab.active { background: #22c55e; color: #052e16; }
+    .field { margin-bottom: 14px; }
+    label { display: block; font-size: 0.85rem; margin-bottom: 6px; color: #cbd5e1; }
+    input[type="file"] {
+      width: 100%; padding: 10px; background: #0f172a; border: 1px dashed #475569;
+      border-radius: 10px; color: #e2e8f0;
+    }
+    .btn {
+      width: 100%; padding: 14px; border: none; border-radius: 12px; font-size: 1rem;
+      font-weight: 700; cursor: pointer; background: #22c55e; color: #052e16; margin-top: 8px;
+    }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .result {
+      display: none; margin-top: 20px; padding: 16px; background: #0f172a;
+      border-radius: 12px; text-align: center;
+    }
+    .code { font-size: 1.4rem; font-weight: 800; color: #4ade80; letter-spacing: 2px; margin: 8px 0; }
+    .wa-btn {
+      display: block; text-decoration: none; background: #25d366; color: #052e16;
+      font-weight: 700; padding: 14px; border-radius: 12px; margin-top: 12px;
+    }
+    .error { color: #f87171; font-size: 0.9rem; text-align: center; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Stickers con Audio</h1>
+    <p class="sub">Convierte un video corto o une una foto con audio (máx. 5 seg)</p>
+
+    <div class="tabs">
+      <button class="tab active" id="tabVideo" onclick="setMode('video')">Video con sonido</button>
+      <button class="tab" id="tabCombo" onclick="setMode('combo')">Foto + Audio</button>
+    </div>
+
+    <form id="stickerForm">
+      <div id="videoBox" class="field">
+        <label>Elige un video corto (MP4 / MOV)</label>
+        <input type="file" id="videoInput" accept="video/*" />
+      </div>
+
+      <div id="comboBox" style="display:none;">
+        <div class="field">
+          <label>1. Elige la imagen (JPG / PNG / WEBP)</label>
+          <input type="file" id="imageInput" accept="image/*" />
+        </div>
+        <div class="field">
+          <label>2. Elige el audio (MP3 / OGG / M4A)</label>
+          <input type="file" id="audioInput" accept="audio/*" />
+        </div>
+      </div>
+
+      <button type="submit" class="btn" id="submitBtn">Crear Sticker con Audio</button>
+    </form>
+
+    <div id="errorBox" class="error"></div>
+
+    <div id="resultBox" class="result">
+      <div>Tu código de sticker está listo:</div>
+      <div class="code" id="codeText"></div>
+      <div style="font-size:0.85rem; color:#94a3b8;">Pulsa el botón y envía el mensaje en WhatsApp para recibirlo al instante.</div>
+      <a id="waLink" class="wa-btn" href="#" target="_blank">Recibir en WhatsApp</a>
+    </div>
+  </div>
+
+  <script>
+    let mode = 'video';
+    function setMode(m) {
+      mode = m;
+      document.getElementById('tabVideo').classList.toggle('active', m === 'video');
+      document.getElementById('tabCombo').classList.toggle('active', m === 'combo');
+      document.getElementById('videoBox').style.display = m === 'video' ? 'block' : 'none';
+      document.getElementById('comboBox').style.display = m === 'combo' ? 'block' : 'none';
+      document.getElementById('errorBox').textContent = '';
+      document.getElementById('resultBox').style.display = 'none';
+    }
+
+    document.getElementById('stickerForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById('errorBox');
+      const resBox = document.getElementById('resultBox');
+      const btn = document.getElementById('submitBtn');
+      errBox.textContent = '';
+      resBox.style.display = 'none';
+
+      const formData = new FormData();
+      if (mode === 'video') {
+        const v = document.getElementById('videoInput').files[0];
+        if (!v) { errBox.textContent = 'Selecciona un video primero.'; return; }
+        formData.append('video', v);
+      } else {
+        const img = document.getElementById('imageInput').files[0];
+        const aud = document.getElementById('audioInput').files[0];
+        if (!img || !aud) { errBox.textContent = 'Selecciona tanto la imagen como el audio.'; return; }
+        formData.append('image', img);
+        formData.append('audio', aud);
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Procesando sticker...';
+
+      try {
+        const res = await fetch('/api/create', { method: 'POST', body: formData });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Error al crear el sticker');
+
+        document.getElementById('codeText').textContent = data.code;
+        document.getElementById('waLink').href = data.waUrl;
+        resBox.style.display = 'block';
+      } catch (err) {
+        errBox.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Crear Sticker con Audio';
+      }
+    });
+  </script>
+</body>
+</html>
