@@ -39,8 +39,8 @@ const dailyLimits = new Map();
 let sock = null;
 let mongoClient = null;
 let botConnected = false;
-let lastPairingCode = null;
 let lastQr = null;
+let lastError = null;
 let sendQueue = Promise.resolve();
 
 setInterval(() => {
@@ -144,136 +144,127 @@ async function sendAudioSticker(jid, webpBuffer, oggBuffer) {
 }
 
 async function startWhatsAppBot() {
-  if (!MONGODB_URI) {
-    console.error('Falta la variable de entorno MONGODB_URI');
-    return;
-  }
-
-  if (!mongoClient) {
-    mongoClient = new MongoClient(MONGODB_URI);
-    await mongoClient.connect();
-  }
-
-  const collection = mongoClient.db('stickerbot').collection('auth_state');
-  const { state, saveCreds } = await useMongoAuthState(collection);
-
-  let version;
   try {
-    const latest = await fetchLatestBaileysVersion();
-    version = latest.version;
-    console.log('Usando version WA Web:', version.join('.'));
-  } catch (_) {
-    console.log('Usando version WA por defecto');
+    if (!MONGODB_URI) {
+      lastError = 'Falta MONGODB_URI';
+      return;
+    }
+
+    if (!mongoClient) {
+      mongoClient = new MongoClient(MONGODB_URI);
+      await mongoClient.connect();
+    }
+
+    const collection = mongoClient.db('stickerbot').collection('auth_state');
+    const { state, saveCreds } = await useMongoAuthState(collection);
+
+    let version;
+    try {
+      const latest = await fetchLatestBaileysVersion();
+      version = latest.version;
+    } catch (_) {}
+
+    sock = makeWASocket({
+      ...(version ? { version } : {}),
+      auth: state,
+      logger: pino({ level: 'silent' }),
+      browser: Browsers.ubuntu('Chrome'),
+      printQRInTerminal: false,
+      connectTimeoutMs: 60000,
+      keepAliveIntervalMs: 25000
+    });
+
+    sock.ev.on('creds.update', saveCreds);
+
+    sock.ev.on('connection.update', (update) => {
+      const { connection, lastDisconnect, qr } = update;
+
+      if (qr) {
+        lastQr = qr;
+        lastError = null;
+        console.log('Nuevo QR generado listo para escanear en /vincular');
+      }
+
+      if (connection === 'open') {
+        botConnected = true;
+        lastQr = null;
+        lastError = null;
+        console.log('BOT CONECTADO EXITOSAMENTE A WHATSAPP');
+      } else if (connection === 'close') {
+        botConnected = false;
+        const statusCode = lastDisconnect?.error?.output?.statusCode;
+        lastError = `Reconectando (código ${statusCode || 'red'})...`;
+        console.log('Conexion cerrada, codigo:', statusCode);
+        if (statusCode !== DisconnectReason.loggedOut) {
+          setTimeout(startWhatsAppBot, 4000);
+        } else {
+          lastError = 'Sesión cerrada en WhatsApp. Borra auth_state en MongoDB.';
+        }
+      }
+    });
+
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
+      if (type !== 'notify') return;
+      for (const m of messages) {
+        if (!m.message || m.key.fromMe) continue;
+        const jid = m.key.remoteJid;
+        if (!jid || jid.endsWith('@g.us')) continue;
+
+        const text = (
+          m.message.conversation ||
+          m.message.extendedTextMessage?.text ||
+          ''
+        ).trim().toUpperCase();
+
+        const match = text.match(/STK-[A-Z0-9]{4,6}/);
+        if (!match) continue;
+
+        const code = match[0];
+        const item = pendingStickers.get(code);
+
+        if (!item) {
+          await sock.sendMessage(jid, {
+            text: 'Ese codigo ya vencio o no existe. Crea uno nuevo en la web.'
+          });
+          continue;
+        }
+
+        const today = new Date().toISOString().slice(0, 10);
+        const userKey = `${jid}_${today}`;
+        const count = dailyLimits.get(userKey) || 0;
+        if (count >= 10) {
+          await sock.sendMessage(jid, {
+            text: 'Alcanzaste el limite de 10 stickers por hoy. Vuelve manana.'
+          });
+          continue;
+        }
+
+        pendingStickers.delete(code);
+        dailyLimits.set(userKey, count + 1);
+
+        sendQueue = sendQueue.then(async () => {
+          try {
+            await sendAudioSticker(jid, item.webp, item.ogg);
+            await new Promise((r) => setTimeout(r, 3500));
+          } catch (err) {
+            console.error('Error enviando sticker:', err.message);
+          }
+        });
+      }
+    });
+  } catch (err) {
+    lastError = err.message;
+    console.error('Error en bot:', err.message);
+    setTimeout(startWhatsAppBot, 5000);
   }
-
-  sock = makeWASocket({
-    ...(version ? { version } : {}),
-    auth: state,
-    logger: pino({ level: 'silent' }),
-    browser: Browsers.ubuntu('Chrome'),
-    printQRInTerminal: false,
-    connectTimeoutMs: 60000,
-    keepAliveIntervalMs: 25000
-  });
-
-  sock.ev.on('creds.update', saveCreds);
-
-  let pairingCodeRequested = false;
-
-  sock.ev.on('connection.update', async (update) => {
-    const { connection, lastDisconnect, qr } = update;
-
-    if (qr) {
-      lastQr = qr;
-      if (!state.creds.registered && BOT_PHONE && !pairingCodeRequested) {
-        pairingCodeRequested = true;
-        try {
-          const code = await sock.requestPairingCode(BOT_PHONE);
-          lastPairingCode = code;
-          console.log('==============================================');
-          console.log('CODIGO DE VINCULACION WHATSAPP:', code);
-          console.log('==============================================');
-        } catch (err) {
-          pairingCodeRequested = false;
-          console.error('Error generando codigo de vinculacion:', err.message);
-        }
-      }
-    }
-
-    if (connection === 'open') {
-      botConnected = true;
-      lastPairingCode = null;
-      lastQr = null;
-      console.log('BOT CONECTADO EXITOSAMENTE A WHATSAPP');
-    } else if (connection === 'close') {
-      botConnected = false;
-      const statusCode = lastDisconnect?.error?.output?.statusCode;
-      console.log('Conexion cerrada, codigo:', statusCode);
-      if (statusCode !== DisconnectReason.loggedOut) {
-        setTimeout(startWhatsAppBot, 5000);
-      } else {
-        console.log('Sesion cerrada en WhatsApp. Borra auth_state en MongoDB para volver a vincular.');
-      }
-    }
-  });
-
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type !== 'notify') return;
-    for (const m of messages) {
-      if (!m.message || m.key.fromMe) continue;
-      const jid = m.key.remoteJid;
-      if (!jid || jid.endsWith('@g.us')) continue;
-
-      const text = (
-        m.message.conversation ||
-        m.message.extendedTextMessage?.text ||
-        ''
-      ).trim().toUpperCase();
-
-      const match = text.match(/STK-[A-Z0-9]{4,6}/);
-      if (!match) continue;
-
-      const code = match[0];
-      const item = pendingStickers.get(code);
-
-      if (!item) {
-        await sock.sendMessage(jid, {
-          text: 'Ese codigo ya vencio o no existe. Crea uno nuevo en la web.'
-        });
-        continue;
-      }
-
-      const today = new Date().toISOString().slice(0, 10);
-      const userKey = `${jid}_${today}`;
-      const count = dailyLimits.get(userKey) || 0;
-      if (count >= 10) {
-        await sock.sendMessage(jid, {
-          text: 'Alcanzaste el limite de 10 stickers por hoy. Vuelve manana.'
-        });
-        continue;
-      }
-
-      pendingStickers.delete(code);
-      dailyLimits.set(userKey, count + 1);
-
-      sendQueue = sendQueue.then(async () => {
-        try {
-          await sendAudioSticker(jid, item.webp, item.ogg);
-          await new Promise((r) => setTimeout(r, 3500));
-        } catch (err) {
-          console.error('Error enviando sticker:', err.message);
-        }
-      });
-    }
-  });
 }
 
 app.get('/health', (req, res) => {
   res.json({
     ok: true,
     botConnected,
-    pairingCode: lastPairingCode,
-    qr: lastQr
+    qr: lastQr,
+    lastError
   });
 });
 
@@ -284,25 +275,27 @@ app.get('/vincular', (req, res) => {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vincular WhatsApp Bot</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"></script>
   <style>
     body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; }
     .box { background: #1e293b; padding: 28px; border-radius: 16px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
-    #qrcode { background: #fff; padding: 16px; border-radius: 12px; display: inline-block; margin: 16px 0; min-width: 232px; min-height: 232px; }
-    .code { font-size: 2rem; font-weight: 800; letter-spacing: 4px; color: #4ade80; background: #0f172a; padding: 12px; border-radius: 10px; margin: 12px 0; }
+    .qr-wrap { background: #fff; padding: 14px; border-radius: 12px; display: inline-flex; justify-content: center; align-items: center; margin: 16px 0; width: 250px; height: 250px; color: #0f172a; font-weight: 600; }
+    #qrImg { width: 230px; height: 230px; display: none; }
     .ok { background: #16a34a; color: #fff; padding: 16px; border-radius: 12px; font-weight: 700; font-size: 1.1rem; }
+    .err { color: #fbbf24; font-size: 0.85rem; margin-top: 8px; }
     a.btn { display: inline-block; margin-top: 16px; background: #22c55e; color: #052e16; padding: 12px 20px; border-radius: 10px; text-decoration: none; font-weight: 700; }
   </style>
 </head>
 <body>
   <div class="box">
     <h2>Vincular WhatsApp del Bot</h2>
-    <div id="status">Cargando conexión...</div>
-    <div id="pairArea" style="display:none;">
-      <p style="color:#cbd5e1;font-size:0.9rem;"><b>Opción 1 (Más rápida):</b> Escanea este QR con tu WhatsApp de Filipinas (Dispositivos vinculados):</p>
-      <div id="qrcode"></div>
-      <p style="color:#cbd5e1;font-size:0.9rem;"><b>Opción 2:</b> O ingresa este código de 8 caracteres:</p>
-      <div class="code" id="pairCode">Esperando...</div>
+    <div id="pairArea">
+      <p style="color:#cbd5e1;font-size:0.92rem;">Abre tu WhatsApp de Filipinas → <b>Dispositivos vinculados</b> → <b>Vincular un dispositivo</b> y escanea este código:</p>
+      <div class="qr-wrap">
+        <span id="qrLoading">Generando QR...</span>
+        <img id="qrImg" alt="QR WhatsApp" />
+      </div>
+      <div id="errText" class="err"></div>
     </div>
     <div id="doneArea" style="display:none;">
       <div class="ok">BOT CONECTADO EXITOSAMENTE</div>
@@ -316,26 +309,26 @@ app.get('/vincular', (req, res) => {
         var r = await fetch('/health');
         var d = await r.json();
         if (d.botConnected) {
-          document.getElementById('status').style.display = 'none';
           document.getElementById('pairArea').style.display = 'none';
           document.getElementById('doneArea').style.display = 'block';
           return;
         }
-        document.getElementById('status').textContent = 'Esperando que vincules tu teléfono...';
-        document.getElementById('pairArea').style.display = 'block';
-        if (d.pairingCode) {
-          document.getElementById('pairCode').textContent = d.pairingCode;
-        }
-        if (d.qr && d.qr !== lastRenderedQr) {
+        document.getElementById('errText').textContent = d.lastError || '';
+        if (d.qr && d.qr !== lastRenderedQr && window.QRCode) {
           lastRenderedQr = d.qr;
-          var qEl = document.getElementById('qrcode');
-          qEl.innerHTML = '';
-          new QRCode(qEl, { text: d.qr, width: 200, height: 200 });
+          QRCode.toDataURL(d.qr, { width: 230, margin: 1 }, function (err, url) {
+            if (!err && url) {
+              document.getElementById('qrLoading').style.display = 'none';
+              var img = document.getElementById('qrImg');
+              img.src = url;
+              img.style.display = 'block';
+            }
+          });
         }
       } catch (e) {}
     }
     check();
-    setInterval(check, 3000);
+    setInterval(check, 2500);
   </script>
 </body>
 </html>`);
