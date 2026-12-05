@@ -68,18 +68,6 @@ function cleanupFiles(files) {
 
 async function getWaVersion() {
   try {
-    const r = await fetch('https://web.whatsapp.com/check-update?version=2.3000.1015901307&platform=web', {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-      }
-    });
-    const data = await r.json();
-    if (data?.currentVersion) {
-      return data.currentVersion.split('.').map(Number);
-    }
-  } catch (_) {}
-
-  try {
     const resp = await fetch('https://web.whatsapp.com/', {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -87,10 +75,9 @@ async function getWaVersion() {
       }
     });
     const text = await resp.text();
-    const match = text.match(/client_revision\\?"\s*:\s*(\d+)/);
+    const match = text.match(/client_revision\\?"\s*:\s*(\d+)/) || text.match(/2\.3000\.(\d{9,11})/);
     if (match) return [2, 3000, Number(match[1])];
   } catch (_) {}
-
   return undefined;
 }
 
@@ -110,7 +97,11 @@ async function useMongoAuthState(collection) {
     await collection.deleteOne({ _id: id });
   };
 
-  const creds = (await readData('creds')) || initAuthCreds();
+  let creds = await readData('creds');
+  if (!creds || !creds.registered) {
+    await collection.deleteMany({});
+    creds = initAuthCreds();
+  }
 
   return {
     state: {
@@ -186,10 +177,6 @@ async function startWhatsAppBot() {
     const { state, saveCreds } = await useMongoAuthState(collection);
     const version = await getWaVersion();
 
-    if (version) {
-      console.log('Conectando con version WA:', version.join('.'));
-    }
-
     sock = makeWASocket({
       ...(version ? { version } : {}),
       auth: state,
@@ -221,7 +208,7 @@ async function startWhatsAppBot() {
         const statusCode = lastDisconnect?.error?.output?.statusCode;
         lastError = `Reconectando (código ${statusCode || 'red'})...`;
         console.log('Conexion cerrada, codigo:', statusCode);
-        setTimeout(startWhatsAppBot, 5000);
+        setTimeout(startWhatsAppBot, 4000);
       }
     });
 
@@ -300,8 +287,8 @@ app.get('/vincular', (req, res) => {
   <style>
     body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; }
     .box { background: #1e293b; padding: 28px; border-radius: 16px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
-    .qr-wrap { background: #fff; padding: 14px; border-radius: 12px; display: inline-flex; justify-content: center; align-items: center; margin: 16px 0; width: 250px; height: 250px; color: #0f172a; font-weight: 600; }
-    #qrImg { width: 230px; height: 230px; display: none; }
+    .qr-wrap { background: #fff; padding: 14px; border-radius: 12px; display: inline-flex; justify-content: center; align-items: center; margin: 16px 0; width: 256px; height: 256px; color: #0f172a; font-weight: 600; }
+    #qrImg { width: 236px; height: 236px; display: none; }
     .ok { background: #16a34a; color: #fff; padding: 16px; border-radius: 12px; font-weight: 700; font-size: 1.1rem; }
     .err { color: #fbbf24; font-size: 0.85rem; margin-top: 8px; }
     a.btn { display: inline-block; margin-top: 16px; background: #22c55e; color: #052e16; padding: 12px 20px; border-radius: 10px; text-decoration: none; font-weight: 700; }
@@ -339,13 +326,13 @@ app.get('/vincular', (req, res) => {
           lastRenderedQr = d.qr;
           document.getElementById('qrLoading').style.display = 'none';
           var img = document.getElementById('qrImg');
-          img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=230x230&data=' + encodeURIComponent(d.qr);
+          img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(d.qr);
           img.style.display = 'block';
         }
       } catch (e) {}
     }
     check();
-    setInterval(check, 2500);
+    setInterval(check, 2000);
   </script>
 </body>
 </html>`);
