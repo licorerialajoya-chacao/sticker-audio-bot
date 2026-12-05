@@ -8,7 +8,8 @@ const {
   BufferJSON,
   proto,
   prepareWAMessageMedia,
-  generateWAMessageFromContent
+  generateWAMessageFromContent,
+  fetchLatestBaileysVersion
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const { execFile } = require('child_process');
@@ -38,8 +39,11 @@ let sock = null;
 let mongoClient = null;
 let botConnected = false;
 let lastPairingCode = null;
+let lastError = null;
+let activeVersion = '';
 let isStarting = false;
 let runId = 0;
+let retryTimer = null;
 let sendQueue = Promise.resolve();
 
 setInterval(() => {
@@ -64,6 +68,27 @@ function cleanupFiles(files) {
       try { fs.unlinkSync(f); } catch (_) {}
     }
   }
+}
+
+async function getLiveWaVersion() {
+  try {
+    const r = await fetch(
+      'https://raw.githubusercontent.com/WhiskeySockets/Baileys/master/src/Defaults/baileys-version.json'
+    );
+    if (r.ok) {
+      const data = await r.json();
+      if (Array.isArray(data?.version) && data.version.length === 3) {
+        return data.version;
+      }
+    }
+  } catch (_) {}
+
+  try {
+    const latest = await fetchLatestBaileysVersion();
+    if (Array.isArray(latest?.version)) return latest.version;
+  } catch (_) {}
+
+  return [2, 3000, 1027934701];
 }
 
 async function useMongoAuthState(collection) {
@@ -146,15 +171,19 @@ async function sendAudioSticker(jid, webpBuffer, oggBuffer) {
   await sock.relayMessage(jid, msg.message, { messageId: msg.key.id });
 }
 
-async function startWhatsAppBot() {
+async function startWhatsAppBot(forceReset = false) {
   if (isStarting) return;
   isStarting = true;
+  if (retryTimer) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
   const myRunId = ++runId;
 
   try {
     if (!MONGODB_URI) {
-      console.error('Falta la variable de entorno MONGODB_URI');
-      isStarting = false;
+      lastError = 'Falta MONGODB_URI';
+      console.error(lastError);
       return;
     }
 
@@ -169,9 +198,18 @@ async function startWhatsAppBot() {
     }
 
     const collection = mongoClient.db('stickerbot').collection('auth_state');
+    if (forceReset) {
+      await collection.deleteMany({});
+      lastPairingCode = null;
+    }
+
     const { state, saveCreds } = await useMongoAuthState(collection);
+    const version = await getLiveWaVersion();
+    activeVersion = version.join('.');
+    console.log('Conectando con version WA:', activeVersion);
 
     sock = makeWASocket({
+      version,
       auth: state,
       logger: pino({ level: 'silent' }),
       browser: ['Ubuntu', 'Chrome', '20.0.04'],
@@ -192,33 +230,35 @@ async function startWhatsAppBot() {
 
       if (qr && !state.creds.registered && BOT_PHONE && !pairingRequested) {
         pairingRequested = true;
-        await new Promise((r) => setTimeout(r, 1500));
-        if (myRunId !== runId) return;
         try {
           const code = await sock.requestPairingCode(BOT_PHONE);
           const formatted = code?.match(/.{1,4}/g)?.join('-') || code;
           lastPairingCode = formatted;
+          lastError = null;
           console.log('==============================================');
           console.log('CODIGO DE VINCULACION WHATSAPP:', formatted);
           console.log('==============================================');
         } catch (err) {
           pairingRequested = false;
-          console.error('Error generando codigo:', err.message);
+          lastError = 'Error generando codigo: ' + err.message;
+          console.error(lastError);
         }
       }
 
       if (connection === 'open') {
         botConnected = true;
         lastPairingCode = null;
+        lastError = null;
         await saveCreds();
         console.log('BOT CONECTADO EXITOSAMENTE A WHATSAPP');
       } else if (connection === 'close') {
         botConnected = false;
         const statusCode = lastDisconnect?.error?.output?.statusCode;
-        const waitMs = pairingRequested ? 60000 : 5000;
-        console.log(`Conexion cerrada (${statusCode || 'red'}). Reintentando en ${waitMs / 1000}s...`);
-        setTimeout(() => {
-          if (myRunId === runId) startWhatsAppBot();
+        const waitMs = statusCode === 405 ? 45000 : pairingRequested ? 90000 : 10000;
+        lastError = `Conexion cerrada (${statusCode || 'red'}). Reintentando en ${waitMs / 1000}s...`;
+        console.log(lastError);
+        retryTimer = setTimeout(() => {
+          if (myRunId === runId) startWhatsAppBot(false);
         }, waitMs);
       }
     });
@@ -273,10 +313,11 @@ async function startWhatsAppBot() {
       }
     });
   } catch (err) {
+    lastError = err.message;
     console.error('Error iniciando bot:', err.message);
-    setTimeout(() => {
-      if (myRunId === runId) startWhatsAppBot();
-    }, 5000);
+    retryTimer = setTimeout(() => {
+      if (myRunId === runId) startWhatsAppBot(false);
+    }, 15000);
   } finally {
     isStarting = false;
   }
@@ -286,8 +327,74 @@ app.get('/health', (req, res) => {
   res.json({
     ok: true,
     botConnected,
-    pairingCode: lastPairingCode
+    version: activeVersion,
+    pairingCode: lastPairingCode,
+    lastError
   });
+});
+
+app.post('/api/new-code', async (req, res) => {
+  startWhatsAppBot(true).catch(() => {});
+  res.json({ ok: true });
+});
+
+app.get('/vincular', (req, res) => {
+  res.send(`<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vincular WhatsApp</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; }
+    .box { background: #1e293b; padding: 28px; border-radius: 16px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
+    .code { font-size: 2.2rem; font-weight: 800; letter-spacing: 3px; color: #4ade80; background: #0f172a; padding: 16px; border-radius: 12px; margin: 16px 0; border: 1px solid #334155; }
+    .btn { background: #334155; color: #f8fafc; border: none; padding: 12px 18px; border-radius: 10px; font-weight: 600; cursor: pointer; margin-top: 8px; }
+    .ok { background: #16a34a; color: #fff; padding: 16px; border-radius: 12px; font-weight: 700; }
+    .err { color: #fbbf24; font-size: 0.85rem; margin-top: 10px; }
+    .ver { color: #64748b; font-size: 0.75rem; margin-top: 10px; }
+    a.go { display: inline-block; margin-top: 16px; background: #22c55e; color: #052e16; padding: 12px 20px; border-radius: 10px; text-decoration: none; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>Vincular WhatsApp Bot</h2>
+    <div id="pairArea">
+      <p style="color:#cbd5e1;font-size:0.92rem;">En tu WhatsApp de Filipinas ve a <b>Dispositivos vinculados → Vincular con el número de teléfono</b> e ingresa este código:</p>
+      <div class="code" id="codeBox">Generando...</div>
+      <button class="btn" onclick="pedirNuevo()">Pedir nuevo código</button>
+      <div class="err" id="errBox"></div>
+      <div class="ver" id="verBox"></div>
+    </div>
+    <div id="doneArea" style="display:none;">
+      <div class="ok">BOT CONECTADO EXITOSAMENTE</div>
+      <a href="/" class="go">Ir a crear Stickers con Audio</a>
+    </div>
+  </div>
+  <script>
+    async function pedirNuevo() {
+      document.getElementById('codeBox').textContent = 'Generando...';
+      await fetch('/api/new-code', { method: 'POST' });
+    }
+    async function check() {
+      try {
+        var r = await fetch('/health');
+        var d = await r.json();
+        if (d.botConnected) {
+          document.getElementById('pairArea').style.display = 'none';
+          document.getElementById('doneArea').style.display = 'block';
+          return;
+        }
+        if (d.pairingCode) document.getElementById('codeBox').textContent = d.pairingCode;
+        document.getElementById('errBox').textContent = d.lastError || '';
+        document.getElementById('verBox').textContent = d.version ? 'WA v' + d.version : '';
+      } catch (e) {}
+    }
+    check();
+    setInterval(check, 2500);
+  </script>
+</body>
+</html>`);
 });
 
 app.post(
