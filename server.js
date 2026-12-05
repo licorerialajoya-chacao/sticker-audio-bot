@@ -66,7 +66,7 @@ async function getBaileys() {
   return baileysMod;
 }
 
-async function useMongoAuthState(collection, initAuthCreds, BufferJSON, proto) {
+async function useMongoAuthState(collection, initAuthCreds, BufferJSON, proto, isBoot) {
   const writeData = async (data, id) => {
     await collection.updateOne(
       { _id: id },
@@ -83,7 +83,7 @@ async function useMongoAuthState(collection, initAuthCreds, BufferJSON, proto) {
   };
 
   let creds = await readData('creds');
-  if (!creds || (!creds.registered && !creds.me)) {
+  if (!creds || (isBoot && !creds.registered)) {
     await collection.deleteMany({});
     creds = initAuthCreds();
   }
@@ -147,7 +147,7 @@ async function sendAudioSticker(jid, webpBuffer, oggBuffer) {
   await sock.relayMessage(jid, msg.message, { messageId: msg.key.id });
 }
 
-async function startWhatsAppBot() {
+async function startWhatsAppBot(isBoot = true) {
   if (isStarting) return;
   isStarting = true;
   if (retryTimer) {
@@ -177,7 +177,13 @@ async function startWhatsAppBot() {
     }
 
     const collection = mongoClient.db('stickerbot').collection('auth_state');
-    const { state, saveCreds } = await useMongoAuthState(collection, initAuthCreds, BufferJSON, proto);
+    const { state, saveCreds } = await useMongoAuthState(
+      collection,
+      initAuthCreds,
+      BufferJSON,
+      proto,
+      isBoot
+    );
 
     sock = makeWASocket({
       auth: state,
@@ -224,12 +230,31 @@ async function startWhatsAppBot() {
         botConnected = false;
         await savePromise;
         const statusCode = lastDisconnect?.error?.output?.statusCode;
+
+        if (statusCode === DisconnectReason.loggedOut || statusCode === 401 || statusCode === 403) {
+          await collection.deleteMany({});
+          lastPairingCode = null;
+          console.log('Sesion anterior vencida (401). Generando nuevo codigo en 2s...');
+          retryTimer = setTimeout(() => {
+            if (myRunId === runId) startWhatsAppBot(true);
+          }, 2000);
+          return;
+        }
+
         const isRestart = statusCode === 515 || statusCode === DisconnectReason.restartRequired;
-        const waitMs = isRestart ? 1500 : pairingRequested ? 90000 : 20000;
-        console.log(`Conexion cerrada (${statusCode || 'red'}). Reintentando en ${waitMs / 1000}s...`);
+        if (isRestart) {
+          await saveCreds();
+          console.log('Vinculacion aceptada (515). Completando conexion en 1s...');
+          retryTimer = setTimeout(() => {
+            if (myRunId === runId) startWhatsAppBot(false);
+          }, 1000);
+          return;
+        }
+
+        console.log(`Conexion cerrada (${statusCode || 'red'}). Reintentando en 5s...`);
         retryTimer = setTimeout(() => {
-          if (myRunId === runId) startWhatsAppBot();
-        }, waitMs);
+          if (myRunId === runId) startWhatsAppBot(!state.creds.registered);
+        }, 5000);
       }
     });
 
@@ -285,8 +310,8 @@ async function startWhatsAppBot() {
   } catch (err) {
     console.error('Error iniciando bot:', err.message);
     retryTimer = setTimeout(() => {
-      if (myRunId === runId) startWhatsAppBot();
-    }, 15000);
+      if (myRunId === runId) startWhatsAppBot(true);
+    }, 5000);
   } finally {
     isStarting = false;
   }
@@ -376,5 +401,5 @@ app.post(
 
 app.listen(PORT, () => {
   console.log(`Servidor activo en puerto ${PORT}`);
-  startWhatsAppBot().catch((err) => console.error('Error iniciando bot:', err));
+  startWhatsAppBot(true).catch((err) => console.error('Error iniciando bot:', err));
 });
