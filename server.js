@@ -28,6 +28,7 @@ let baileysMod = null;
 let mongoClient = null;
 let botConnected = false;
 let lastPairingCode = null;
+let statusMessage = 'Iniciando servidor...';
 let isStarting = false;
 let runId = 0;
 let retryTimer = null;
@@ -57,7 +58,15 @@ async function getBaileys() {
   return baileysMod;
 }
 
-async function useMongoAuthState(collection, initAuthCreds, BufferJSON, proto, isBoot) {
+async function getCollection() {
+  if (!mongoClient) {
+    mongoClient = new MongoClient(MONGODB_URI);
+    await mongoClient.connect();
+  }
+  return mongoClient.db('stickerbot').collection('auth_state');
+}
+
+async function useMongoAuthState(collection, initAuthCreds, BufferJSON, proto, freshStart) {
   const writeData = async (data, id) => {
     await collection.updateOne(
       { _id: id },
@@ -73,8 +82,8 @@ async function useMongoAuthState(collection, initAuthCreds, BufferJSON, proto, i
     await collection.deleteOne({ _id: id });
   };
 
-  let creds = await readData('creds');
-  if (!creds || (isBoot && !creds.registered)) {
+  let creds = freshStart ? null : await readData('creds');
+  if (!creds) {
     await collection.deleteMany({});
     creds = initAuthCreds();
   }
@@ -138,7 +147,8 @@ async function sendAudioSticker(jid, webpBuffer, oggBuffer) {
   await sock.relayMessage(jid, msg.message, { messageId: msg.key.id });
 }
 
-async function startWhatsAppBot(isBoot = true) {
+// mode: 'boot' | 'pair' | 'reconnect'
+async function startWhatsAppBot(mode = 'boot') {
   if (isStarting) return;
   isStarting = true;
   if (retryTimer) {
@@ -149,7 +159,8 @@ async function startWhatsAppBot(isBoot = true) {
 
   try {
     if (!MONGODB_URI) {
-      console.error('Falta MONGODB_URI');
+      statusMessage = 'Falta MONGODB_URI';
+      console.error(statusMessage);
       return;
     }
 
@@ -162,18 +173,32 @@ async function startWhatsAppBot(isBoot = true) {
       sock = null;
     }
 
-    if (!mongoClient) {
-      mongoClient = new MongoClient(MONGODB_URI);
-      await mongoClient.connect();
+    const collection = await getCollection();
+
+    if (mode === 'boot') {
+      const existing = await collection.findOne({ _id: 'creds' });
+      const parsed = existing ? JSON.parse(existing.data, BufferJSON.reviver) : null;
+      if (!parsed || (!parsed.registered && !parsed.me)) {
+        await collection.deleteMany({});
+        lastPairingCode = null;
+        statusMessage = 'Esperando que pulses "Generar código ahora" en /vincular';
+        console.log(statusMessage);
+        return;
+      }
     }
 
-    const collection = mongoClient.db('stickerbot').collection('auth_state');
+    const freshStart = mode === 'pair';
+    if (freshStart) {
+      lastPairingCode = null;
+      statusMessage = 'Solicitando código a WhatsApp...';
+    }
+
     const { state, saveCreds } = await useMongoAuthState(
       collection,
       initAuthCreds,
       BufferJSON,
       proto,
-      isBoot
+      freshStart
     );
 
     sock = makeWASocket({
@@ -196,24 +221,29 @@ async function startWhatsAppBot(isBoot = true) {
       if (myRunId !== runId) return;
       const { connection, lastDisconnect, qr } = update;
 
-      if (qr && !state.creds.registered && !state.creds.me && BOT_PHONE && !pairingRequested) {
+      if (qr && mode === 'pair' && !pairingRequested && BOT_PHONE) {
         pairingRequested = true;
+        await new Promise((r) => setTimeout(r, 1500));
+        if (myRunId !== runId) return;
         try {
           const code = await sock.requestPairingCode(BOT_PHONE);
           const formatted = code?.match(/.{1,4}/g)?.join('-') || code;
           lastPairingCode = formatted;
+          statusMessage = 'Código listo. Ingrésalo en tu teléfono ahora.';
           console.log('==============================================');
           console.log('CODIGO DE VINCULACION WHATSAPP:', formatted);
           console.log('==============================================');
         } catch (err) {
           pairingRequested = false;
-          console.error('Error generando codigo:', err.message);
+          statusMessage = 'Error pidiendo código: ' + err.message;
+          console.error(statusMessage);
         }
       }
 
       if (connection === 'open') {
         botConnected = true;
         lastPairingCode = null;
+        statusMessage = 'Bot conectado';
         await savePromise;
         await saveCreds();
         console.log('BOT CONECTADO EXITOSAMENTE A WHATSAPP');
@@ -225,34 +255,39 @@ async function startWhatsAppBot(isBoot = true) {
         if (statusCode === DisconnectReason.loggedOut || statusCode === 401 || statusCode === 403) {
           await collection.deleteMany({});
           lastPairingCode = null;
-          console.log('Sesion anterior vencida (401). Generando nuevo codigo en 2s...');
-          retryTimer = setTimeout(() => {
-            if (myRunId === runId) startWhatsAppBot(true);
-          }, 2000);
+          statusMessage = 'Sesión cerrada. Pulsa "Generar código ahora" para vincular.';
+          console.log(statusMessage);
           return;
         }
 
         const isRestart = statusCode === 515 || statusCode === DisconnectReason.restartRequired;
         if (isRestart) {
           await saveCreds();
-          console.log('Vinculacion aceptada (515). Completando conexion en 1s...');
+          statusMessage = 'Vinculación aceptada, completando conexión...';
+          console.log(statusMessage);
           retryTimer = setTimeout(() => {
-            if (myRunId === runId) startWhatsAppBot(false);
+            if (myRunId === runId) startWhatsAppBot('reconnect');
           }, 1000);
           return;
         }
 
-        console.log(`Conexion cerrada (${statusCode || 'red'}). Reintentando en 5s...`);
+        if (!state.creds.registered && !state.creds.me) {
+          lastPairingCode = null;
+          statusMessage = 'El código venció (60s). Pulsa "Generar código ahora" para pedir otro.';
+          console.log(statusMessage);
+          return;
+        }
+
+        statusMessage = `Reconectando (${statusCode || 'red'})...`;
+        console.log(statusMessage);
         retryTimer = setTimeout(() => {
-          if (myRunId === runId) startWhatsAppBot(!state.creds.registered);
+          if (myRunId === runId) startWhatsAppBot('reconnect');
         }, 5000);
       }
     });
   } catch (err) {
+    statusMessage = 'Error: ' + err.message;
     console.error('Error iniciando bot:', err.message);
-    retryTimer = setTimeout(() => {
-      if (myRunId === runId) startWhatsAppBot(true);
-    }, 5000);
   } finally {
     isStarting = false;
   }
@@ -262,8 +297,77 @@ app.get('/health', (req, res) => {
   res.json({
     ok: true,
     botConnected,
-    pairingCode: lastPairingCode
+    pairingCode: lastPairingCode,
+    statusMessage
   });
+});
+
+app.post('/api/request-code', async (req, res) => {
+  if (botConnected) {
+    return res.json({ ok: true, alreadyConnected: true });
+  }
+  startWhatsAppBot('pair').catch(() => {});
+  res.json({ ok: true });
+});
+
+app.get('/vincular', (req, res) => {
+  res.send(`<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vincular WhatsApp Bot</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; padding: 20px; }
+    .box { background: #1e293b; padding: 28px; border-radius: 16px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 10px 25px rgba(0,0,0,0.4); }
+    .code { font-size: 2.3rem; font-weight: 800; letter-spacing: 3px; color: #4ade80; background: #0f172a; padding: 18px; border-radius: 12px; margin: 16px 0; border: 1px solid #334155; }
+    .btn { width: 100%; background: #22c55e; color: #052e16; border: none; padding: 14px; border-radius: 12px; font-size: 1rem; font-weight: 800; cursor: pointer; }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .st { color: #cbd5e1; font-size: 0.9rem; margin-top: 12px; }
+    .ok { background: #16a34a; color: #fff; padding: 16px; border-radius: 12px; font-weight: 700; }
+    a.go { display: inline-block; margin-top: 16px; background: #22c55e; color: #052e16; padding: 12px 20px; border-radius: 10px; text-decoration: none; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>Vincular WhatsApp del Bot</h2>
+    <div id="pairArea">
+      <p style="color:#94a3b8;font-size:0.9rem;">Ten abierta en tu teléfono la pantalla de 8 casillas de <b>Vincular con el número de teléfono</b> y luego pulsa el botón:</p>
+      <div class="code" id="codeBox">---- ----</div>
+      <button class="btn" id="reqBtn" onclick="pedirCodigo()">Generar código ahora</button>
+      <div class="st" id="statusBox">Listo</div>
+    </div>
+    <div id="doneArea" style="display:none;">
+      <div class="ok">BOT CONECTADO EXITOSAMENTE</div>
+      <a href="/" class="go">Ir a enviar Stickers con Audio</a>
+    </div>
+  </div>
+  <script>
+    async function pedirCodigo() {
+      var btn = document.getElementById('reqBtn');
+      btn.disabled = true;
+      document.getElementById('codeBox').textContent = 'Pidiendo...';
+      await fetch('/api/request-code', { method: 'POST' });
+      setTimeout(function () { btn.disabled = false; }, 5000);
+    }
+    async function check() {
+      try {
+        var r = await fetch('/health');
+        var d = await r.json();
+        if (d.botConnected) {
+          document.getElementById('pairArea').style.display = 'none';
+          document.getElementById('doneArea').style.display = 'block';
+          return;
+        }
+        document.getElementById('codeBox').textContent = d.pairingCode || '---- ----';
+        document.getElementById('statusBox').textContent = d.statusMessage || '';
+      } catch (e) {}
+    }
+    check();
+    setInterval(check, 2000);
+  </script>
+</body>
+</html>`);
 });
 
 app.post(
@@ -292,7 +396,7 @@ app.post(
 
       if (!botConnected || !sock) {
         cleanupFiles(tempFiles);
-        return res.status(503).json({ error: 'El bot aún se está conectando. Espera 10 segundos y vuelve a intentarlo.' });
+        return res.status(503).json({ error: 'El bot no está vinculado aún. Entra a /vincular primero.' });
       }
 
       if (videoFile) {
@@ -367,5 +471,5 @@ app.post(
 
 app.listen(PORT, () => {
   console.log(`Servidor activo en puerto ${PORT}`);
-  startWhatsAppBot(true).catch((err) => console.error('Error iniciando bot:', err));
+  startWhatsAppBot('boot').catch((err) => console.error('Error iniciando bot:', err));
 });
