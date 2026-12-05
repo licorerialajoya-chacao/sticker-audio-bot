@@ -8,8 +8,10 @@ const {
   BufferJSON,
   proto,
   prepareWAMessageMedia,
-  generateWAMessageFromContent
-} = require('@whiskeysockets/baileys');
+  generateWAMessageFromContent,
+  fetchLatestWaWebVersion,
+  fetchLatestBaileysVersion
+} = require('baileys');
 const pino = require('pino');
 const { execFile } = require('child_process');
 const fs = require('fs');
@@ -67,28 +69,21 @@ function cleanupFiles(files) {
 }
 
 async function getWaVersion() {
-  const headers = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
-    'Accept': '*/*',
-    'Accept-Language': 'en-US,en;q=0.9'
-  };
-
   try {
-    const resp = await fetch('https://web.whatsapp.com/sw.js', { headers });
-    const text = await resp.text();
-    const match = text.match(/client_revision["']?\s*:\s*(\d+)/);
-    if (match) return [2, 3000, Number(match[1])];
-  } catch (_) {}
-
-  try {
-    const r = await fetch('https://web.whatsapp.com/check-update?version=2.3000.1025000000&platform=web', { headers });
-    const data = await r.json();
-    if (data?.currentVersion) {
-      return data.currentVersion.split('.').map(Number);
+    if (typeof fetchLatestWaWebVersion === 'function') {
+      const res = await fetchLatestWaWebVersion({});
+      if (res?.version && Array.isArray(res.version)) return res.version;
     }
   } catch (_) {}
 
-  return [2, 3000, 1030627514];
+  try {
+    if (typeof fetchLatestBaileysVersion === 'function') {
+      const res = await fetchLatestBaileysVersion();
+      if (res?.version && Array.isArray(res.version)) return res.version;
+    }
+  } catch (_) {}
+
+  return undefined;
 }
 
 async function useMongoAuthState(collection) {
@@ -186,14 +181,14 @@ async function startWhatsAppBot() {
     const collection = mongoClient.db('stickerbot').collection('auth_state');
     const { state, saveCreds } = await useMongoAuthState(collection);
     const version = await getWaVersion();
-    activeWaVersion = version.join('.');
+    activeWaVersion = version ? version.join('.') : 'default';
     console.log('Conectando con version WA:', activeWaVersion);
 
     sock = makeWASocket({
-      version,
+      ...(version ? { version } : {}),
       auth: state,
       logger: pino({ level: 'silent' }),
-      browser: ['Windows', 'Chrome', '134.0.0'],
+      browser: ['Ubuntu', 'Chrome', '20.0.04'],
       syncFullHistory: false,
       markOnlineOnConnect: false,
       printQRInTerminal: false,
