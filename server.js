@@ -83,7 +83,7 @@ async function useMongoAuthState(collection, initAuthCreds, BufferJSON, proto) {
   };
 
   let creds = await readData('creds');
-  if (!creds || !creds.registered) {
+  if (!creds || (!creds.registered && !creds.me)) {
     await collection.deleteMany({});
     creds = initAuthCreds();
   }
@@ -164,7 +164,7 @@ async function startWhatsAppBot() {
 
     const baileys = await getBaileys();
     const makeWASocket = baileys.makeWASocket || baileys.default?.default || baileys.default;
-    const { initAuthCreds, BufferJSON, proto, Browsers } = baileys;
+    const { initAuthCreds, BufferJSON, proto, Browsers, DisconnectReason } = baileys;
 
     if (sock) {
       try { sock.end(); } catch (_) {}
@@ -188,8 +188,9 @@ async function startWhatsAppBot() {
       keepAliveIntervalMs: 25000
     });
 
-    sock.ev.on('creds.update', async () => {
-      await saveCreds();
+    let savePromise = Promise.resolve();
+    sock.ev.on('creds.update', () => {
+      savePromise = savePromise.then(() => saveCreds()).catch(() => {});
     });
 
     let pairingRequested = false;
@@ -198,7 +199,7 @@ async function startWhatsAppBot() {
       if (myRunId !== runId) return;
       const { connection, lastDisconnect, qr } = update;
 
-      if (qr && !state.creds.registered && BOT_PHONE && !pairingRequested) {
+      if (qr && !state.creds.registered && !state.creds.me && BOT_PHONE && !pairingRequested) {
         pairingRequested = true;
         try {
           const code = await sock.requestPairingCode(BOT_PHONE);
@@ -216,12 +217,15 @@ async function startWhatsAppBot() {
       if (connection === 'open') {
         botConnected = true;
         lastPairingCode = null;
+        await savePromise;
         await saveCreds();
         console.log('BOT CONECTADO EXITOSAMENTE A WHATSAPP');
       } else if (connection === 'close') {
         botConnected = false;
+        await savePromise;
         const statusCode = lastDisconnect?.error?.output?.statusCode;
-        const waitMs = pairingRequested ? 90000 : 20000;
+        const isRestart = statusCode === 515 || statusCode === DisconnectReason.restartRequired;
+        const waitMs = isRestart ? 1500 : pairingRequested ? 90000 : 20000;
         console.log(`Conexion cerrada (${statusCode || 'red'}). Reintentando en ${waitMs / 1000}s...`);
         retryTimer = setTimeout(() => {
           if (myRunId === runId) startWhatsAppBot();
