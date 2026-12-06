@@ -473,7 +473,7 @@ async function publishNativeSoundStickerToChannel(
     fileLength: audioPrep.audioMessage.fileLength,
     mimetype: 'audio/ogg; codecs=opus',
     ptt: false,
-    seconds: Math.max(1, Math.round(Number(durationSec) || 5))
+    seconds: Math.max(1, Math.round(Number(durationSec) || 10))
   };
 
   // 3. Enviar en una sola burbuja nativa audioStickerMessage (campo 134)
