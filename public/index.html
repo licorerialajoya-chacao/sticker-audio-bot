@@ -383,7 +383,7 @@
         </button>
       </div>
       <div class="hint">
-        Pega el enlace y pulsa <b>Cargar escena</b> para elegir qué parte recortar.
+        Pega el enlace y pulsa <b>Cargar escena</b> para elegir inicio y fin (hasta 10s).
       </div>
     </div>
 
@@ -398,46 +398,47 @@
         onchange="cargarVideoGaleria(this)"
       />
       <div class="hint">
-        Soporta videos largos (hasta 100 MB). Al elegirlo podrás recortar hasta 10s exactos.
+        Soporta videos largos (hasta 100 MB). Elige segundo inicial y final (hasta 10s).
       </div>
     </div>
 
     <!-- EDITOR DE ESCENA DE VIDEO -->
     <div id="videoEditor" class="editor-box hidden">
       <div class="editor-header">
-        <span>✂️ Recortar escena del sticker</span>
+        <span>✂️ Recortar escena (5s a 10s máx.)</span>
         <button type="button" class="btn-clear" onclick="limpiarVideoEditor()">Quitar</button>
       </div>
 
       <video id="videoPlayer" controls playsinline></video>
 
       <div class="range-row">
-        <label for="startRange">Desliza para elegir el inicio: <span id="videoTotalLabel">0.0s</span></label>
+        <label for="startRange">Desliza el segundo inicial: <span id="videoTotalLabel">Duración total: 0.0s</span></label>
         <input type="range" id="startRange" min="0" max="0" step="0.1" value="0" oninput="onSliderChange(this.value)" />
       </div>
 
       <div class="trim-grid">
         <div>
-          <label for="startSec">Inicio (segundos)</label>
+          <label for="startSec">Desde segundo (Inicio)</label>
           <input type="number" id="startSec" min="0" step="0.1" value="0" oninput="onStartInputChange(this.value)" />
         </div>
         <div>
-          <label for="durationSec">Duración (máx. 10s)</label>
-          <select id="durationSec" onchange="actualizarResumenClip()">
-            <option value="2">2 segundos</option>
-            <option value="3">3 segundos</option>
-            <option value="4">4 segundos</option>
-            <option value="5" selected>5 segundos</option>
-            <option value="7">7 segundos</option>
-            <option value="8">8 segundos</option>
-            <option value="10">10 segundos</option>
-          </select>
+          <label for="endSec">Hasta segundo (Fin)</label>
+          <input type="number" id="endSec" min="0.5" step="0.1" value="10" oninput="onEndInputChange(this.value)" />
         </div>
       </div>
 
       <div class="trim-actions">
-        <button type="button" class="btn-sec" onclick="usarTiempoActualVideo()">
-          📍 Usar segundo actual
+        <button type="button" class="btn-sec" onclick="usarInicioActualVideo()">
+          📍 Marcar inicio aquí
+        </button>
+        <button type="button" class="btn-sec" onclick="usarFinActualVideo()">
+          🏁 Marcar fin aquí
+        </button>
+      </div>
+
+      <div class="trim-actions" style="margin-top: 8px;">
+        <button type="button" class="btn-sec" onclick="ajustarRangoRapido(5)">
+          ⏱️ Rango 5s
         </button>
         <button type="button" class="btn-sec" id="previewClipBtn" onclick="togglePrevisualizarClip()">
           ▶️ Probar recorte
@@ -445,7 +446,7 @@
       </div>
 
       <div class="clip-summary" id="clipSummary">
-        Escena elegida: 0.0s → 5.0s (5s)
+        Recorte: 0.0s → 10.0s (Duración: 10.0s / máx. 10s)
       </div>
     </div>
 
@@ -467,29 +468,24 @@
 
     <div id="audioEditor" class="editor-box hidden">
       <div class="editor-header">
-        <span>✂️ Recortar fragmento de audio</span>
+        <span>✂️ Recortar fragmento de audio (máx. 10s)</span>
       </div>
       <audio id="audioPlayer" controls></audio>
 
       <div class="trim-grid">
         <div>
-          <label for="audioStartSec">Inicio audio (seg)</label>
-          <input type="number" id="audioStartSec" min="0" step="0.1" value="0" oninput="actualizarResumenAudio()" />
+          <label for="audioStartSec">Desde segundo (Inicio)</label>
+          <input type="number" id="audioStartSec" min="0" step="0.1" value="0" oninput="onAudioStartInputChange(this.value)" />
         </div>
         <div>
-          <label for="audioDurationSec">Duración (máx. 10s)</label>
-          <select id="audioDurationSec" onchange="actualizarResumenAudio()">
-            <option value="3">3 segundos</option>
-            <option value="5" selected>5 segundos</option>
-            <option value="7">7 segundos</option>
-            <option value="10">10 segundos</option>
-          </select>
+          <label for="audioEndSec">Hasta segundo (Fin)</label>
+          <input type="number" id="audioEndSec" min="0.5" step="0.1" value="10" oninput="onAudioEndInputChange(this.value)" />
         </div>
       </div>
 
       <div class="trim-actions">
-        <button type="button" class="btn-sec" onclick="usarTiempoActualAudio()">
-          📍 Usar segundo actual
+        <button type="button" class="btn-sec" onclick="usarInicioActualAudio()">
+          📍 Marcar inicio aquí
         </button>
         <button type="button" class="btn-sec" id="previewAudioBtn" onclick="togglePrevisualizarAudio()">
           ▶️ Probar audio
@@ -497,7 +493,7 @@
       </div>
 
       <div class="clip-summary" id="audioSummary">
-        Audio elegido: 0.0s → 5.0s (5s)
+        Audio: 0.0s → 10.0s (Duración: 10.0s / máx. 10s)
       </div>
     </div>
 
@@ -521,6 +517,8 @@
 </div>
 
 <script>
+  const MAX_STICKER_SECONDS = 10;
+
   let mode = 'video';
   let botIsConnected = false;
   let isSending = false;
@@ -529,6 +527,7 @@
   let objectAudioUrl = null;
   let isLoopingClip = false;
   let isLoopingAudio = false;
+  let totalVideoSec = 0;
 
   const $ = (id) => document.getElementById(id);
 
@@ -582,6 +581,71 @@
   setInterval(checkBot, 5000);
 
   // =====================================================
+  // CÁLCULO DE RANGO INICIO -> FIN (MÁX. 10s)
+  // =====================================================
+
+  function getVideoRange() {
+    let start = Math.max(0, parseFloat($('startSec').value) || 0);
+    if (totalVideoSec > 0) {
+      start = Math.min(start, Math.max(0, totalVideoSec - 0.5));
+    }
+
+    let end = parseFloat($('endSec').value);
+    if (!Number.isFinite(end) || end <= start) {
+      end = start + MAX_STICKER_SECONDS;
+    }
+
+    if (end - start > MAX_STICKER_SECONDS) {
+      end = start + MAX_STICKER_SECONDS;
+    }
+    if (totalVideoSec > 0 && end > totalVideoSec) {
+      end = totalVideoSec;
+    }
+    if (end - start < 0.5) {
+      end = Math.min(totalVideoSec > 0 ? totalVideoSec : start + 1, start + 1);
+    }
+
+    const duration = Number(Math.max(0.5, Math.min(MAX_STICKER_SECONDS, end - start)).toFixed(1));
+    return {
+      start: Number(start.toFixed(1)),
+      end: Number(end.toFixed(1)),
+      duration
+    };
+  }
+
+  function syncVideoInputsFromRange(r, updateEndField = true) {
+    $('startSec').value = r.start.toFixed(1);
+    $('startRange').value = r.start.toFixed(1);
+    if (updateEndField) {
+      $('endSec').value = r.end.toFixed(1);
+    }
+    const cappedNote = (parseFloat($('endSec').value) - r.start) > MAX_STICKER_SECONDS ? ' • Ajustado a máx. 10s' : '';
+    $('clipSummary').textContent =
+      `Recorte: ${r.start.toFixed(1)}s → ${r.end.toFixed(1)}s (Duración: ${r.duration.toFixed(1)}s${cappedNote})`;
+  }
+
+  function getAudioRange() {
+    const start = Math.max(0, Number((parseFloat($('audioStartSec').value) || 0).toFixed(1)));
+    let end = parseFloat($('audioEndSec').value);
+    if (!Number.isFinite(end) || end <= start) {
+      end = start + MAX_STICKER_SECONDS;
+    }
+    if (end - start > MAX_STICKER_SECONDS) {
+      end = start + MAX_STICKER_SECONDS;
+    }
+    end = Number(end.toFixed(1));
+    const duration = Number(Math.max(0.5, Math.min(MAX_STICKER_SECONDS, end - start)).toFixed(1));
+    return { start, end, duration };
+  }
+
+  function syncAudioInputsFromRange(r) {
+    $('audioStartSec').value = r.start.toFixed(1);
+    $('audioEndSec').value = r.end.toFixed(1);
+    $('audioSummary').textContent =
+      `Audio: ${r.start.toFixed(1)}s → ${r.end.toFixed(1)}s (Duración: ${r.duration.toFixed(1)}s / máx. 10s)`;
+  }
+
+  // =====================================================
   // EDITOR DE VIDEO (GALERÍA Y URL)
   // =====================================================
 
@@ -609,22 +673,29 @@
     $('videoEditor').classList.remove('hidden');
 
     player.onloadedmetadata = () => {
-      const total = Number.isFinite(player.duration) ? player.duration : 0;
-      const maxStart = Math.max(0, total - 1);
+      totalVideoSec = Number.isFinite(player.duration) ? player.duration : 0;
+      const maxStart = Math.max(0, totalVideoSec - 0.5);
       $('startRange').max = maxStart.toFixed(1);
-      $('startRange').value = '0';
+      $('startRange').value = '0.0';
       $('startSec').max = maxStart.toFixed(1);
-      $('startSec').value = '0';
-      $('videoTotalLabel').textContent = `Duración total: ${total.toFixed(1)}s`;
-      actualizarResumenClip();
+      $('startSec').value = '0.0';
+
+      const defaultEnd = totalVideoSec > 0
+        ? Math.min(MAX_STICKER_SECONDS, totalVideoSec)
+        : MAX_STICKER_SECONDS;
+
+      $('endSec').max = totalVideoSec > 0 ? totalVideoSec.toFixed(1) : '999';
+      $('endSec').value = defaultEnd.toFixed(1);
+      $('videoTotalLabel').textContent = `Duración total: ${totalVideoSec.toFixed(1)}s`;
+
+      syncVideoInputsFromRange(getVideoRange(), true);
     };
 
     player.ontimeupdate = () => {
       if (!isLoopingClip) return;
-      const start = parseFloat($('startSec').value) || 0;
-      const dur = parseFloat($('durationSec').value) || 5;
-      if (player.currentTime >= start + dur || player.ended) {
-        player.currentTime = start;
+      const r = getVideoRange();
+      if (player.currentTime >= r.end || player.ended) {
+        player.currentTime = r.start;
         player.play().catch(() => {});
       }
     };
@@ -702,6 +773,7 @@
 
   function limpiarVideoEditor() {
     detenerPreviews();
+    totalVideoSec = 0;
     $('videoFile').value = '';
     $('videoUrl').value = '';
     activePreviewId = null;
@@ -715,30 +787,71 @@
 
   function onSliderChange(val) {
     const start = Math.max(0, parseFloat(val) || 0);
+    const prevDuration = Math.min(
+      MAX_STICKER_SECONDS,
+      Math.max(5, (parseFloat($('endSec').value) || (start + MAX_STICKER_SECONDS)) - (parseFloat($('startSec').value) || 0))
+    );
     $('startSec').value = start.toFixed(1);
+    $('endSec').value = (start + prevDuration).toFixed(1);
+
+    const r = getVideoRange();
+    syncVideoInputsFromRange(r, true);
+
     const player = $('videoPlayer');
     if (Number.isFinite(player.duration)) {
-      player.currentTime = Math.min(player.duration, start);
+      player.currentTime = Math.min(player.duration, r.start);
     }
-    actualizarResumenClip();
   }
 
   function onStartInputChange(val) {
     const start = Math.max(0, parseFloat(val) || 0);
-    $('startRange').value = start;
+    $('startRange').value = start.toFixed(1);
+    const currentEnd = parseFloat($('endSec').value);
+    if (!Number.isFinite(currentEnd) || currentEnd <= start) {
+      $('endSec').value = (start + MAX_STICKER_SECONDS).toFixed(1);
+    }
+    const r = getVideoRange();
+    syncVideoInputsFromRange(r, false);
+
     const player = $('videoPlayer');
     if (Number.isFinite(player.duration)) {
-      player.currentTime = Math.min(player.duration, start);
+      player.currentTime = Math.min(player.duration, r.start);
     }
-    actualizarResumenClip();
   }
 
-  function usarTiempoActualVideo() {
+  function onEndInputChange() {
+    const r = getVideoRange();
+    syncVideoInputsFromRange(r, false);
+  }
+
+  function usarInicioActualVideo() {
     const player = $('videoPlayer');
     const cur = Math.max(0, player.currentTime || 0);
     $('startSec').value = cur.toFixed(1);
     $('startRange').value = cur.toFixed(1);
-    actualizarResumenClip();
+    const currentEnd = parseFloat($('endSec').value) || 0;
+    if (currentEnd <= cur) {
+      $('endSec').value = (cur + MAX_STICKER_SECONDS).toFixed(1);
+    }
+    syncVideoInputsFromRange(getVideoRange(), true);
+  }
+
+  function usarFinActualVideo() {
+    const player = $('videoPlayer');
+    const cur = Math.max(0.5, player.currentTime || 0);
+    const start = Math.max(0, parseFloat($('startSec').value) || 0);
+    const clampedEnd = cur <= start
+      ? start + MAX_STICKER_SECONDS
+      : Math.min(cur, start + MAX_STICKER_SECONDS);
+    $('endSec').value = clampedEnd.toFixed(1);
+    syncVideoInputsFromRange(getVideoRange(), true);
+  }
+
+  function ajustarRangoRapido(seg) {
+    const start = Math.max(0, parseFloat($('startSec').value) || 0);
+    const targetEnd = start + Math.min(MAX_STICKER_SECONDS, seg);
+    $('endSec').value = targetEnd.toFixed(1);
+    syncVideoInputsFromRange(getVideoRange(), true);
   }
 
   function togglePrevisualizarClip() {
@@ -748,20 +861,13 @@
       detenerPreviews();
       return;
     }
-    const start = Math.max(0, parseFloat($('startSec').value) || 0);
+    const r = getVideoRange();
+    syncVideoInputsFromRange(r, true);
     isLoopingClip = true;
-    player.currentTime = start;
+    player.currentTime = r.start;
     player.play().catch(() => {});
     btn.textContent = '⏹️ Detener prueba';
     btn.classList.add('previewing');
-  }
-
-  function actualizarResumenClip() {
-    const start = Math.max(0, parseFloat($('startSec').value) || 0);
-    const dur = parseFloat($('durationSec').value) || 5;
-    const end = start + dur;
-    $('clipSummary').textContent =
-      `Escena elegida: ${start.toFixed(1)}s → ${end.toFixed(1)}s (${dur}s)`;
   }
 
   // =====================================================
@@ -792,25 +898,34 @@
     const ap = $('audioPlayer');
     ap.src = objectAudioUrl;
     $('audioEditor').classList.remove('hidden');
-    $('audioStartSec').value = '0';
-    actualizarResumenAudio();
+    $('audioStartSec').value = '0.0';
+    $('audioEndSec').value = '10.0';
+    syncAudioInputsFromRange(getAudioRange());
 
     ap.ontimeupdate = () => {
       if (!isLoopingAudio) return;
-      const start = parseFloat($('audioStartSec').value) || 0;
-      const dur = parseFloat($('audioDurationSec').value) || 5;
-      if (ap.currentTime >= start + dur || ap.ended) {
-        ap.currentTime = start;
+      const r = getAudioRange();
+      if (ap.currentTime >= r.end || ap.ended) {
+        ap.currentTime = r.start;
         ap.play().catch(() => {});
       }
     };
   }
 
-  function usarTiempoActualAudio() {
+  function onAudioStartInputChange() {
+    syncAudioInputsFromRange(getAudioRange());
+  }
+
+  function onAudioEndInputChange() {
+    syncAudioInputsFromRange(getAudioRange());
+  }
+
+  function usarInicioActualAudio() {
     const ap = $('audioPlayer');
     const cur = Math.max(0, ap.currentTime || 0);
     $('audioStartSec').value = cur.toFixed(1);
-    actualizarResumenAudio();
+    $('audioEndSec').value = (cur + MAX_STICKER_SECONDS).toFixed(1);
+    syncAudioInputsFromRange(getAudioRange());
   }
 
   function togglePrevisualizarAudio() {
@@ -820,19 +935,13 @@
       detenerPreviews();
       return;
     }
-    const start = Math.max(0, parseFloat($('audioStartSec').value) || 0);
+    const r = getAudioRange();
+    syncAudioInputsFromRange(r);
     isLoopingAudio = true;
-    ap.currentTime = start;
+    ap.currentTime = r.start;
     ap.play().catch(() => {});
     btn.textContent = '⏹️ Detener prueba';
     btn.classList.add('previewing');
-  }
-
-  function actualizarResumenAudio() {
-    const start = Math.max(0, parseFloat($('audioStartSec').value) || 0);
-    const dur = parseFloat($('audioDurationSec').value) || 5;
-    $('audioSummary').textContent =
-      `Audio elegido: ${start.toFixed(1)}s → ${(start + dur).toFixed(1)}s (${dur}s)`;
   }
 
   // =====================================================
@@ -854,8 +963,7 @@
     if (mode === 'video') {
       const url = $('videoUrl').value.trim();
       const video = $('videoFile').files[0];
-      const startSec = Math.max(0, parseFloat($('startSec').value) || 0);
-      const durationSec = parseFloat($('durationSec').value) || 5;
+      const r = getVideoRange();
 
       if (url && video) {
         showMessage('Utiliza solamente una opción: URL o video de galería.', 'err');
@@ -867,8 +975,8 @@
         return;
       }
 
-      fd.append('startSec', String(startSec));
-      fd.append('durationSec', String(durationSec));
+      fd.append('startSec', String(r.start));
+      fd.append('durationSec', String(r.duration));
 
       if (activePreviewId) {
         fd.append('previewId', activePreviewId);
@@ -895,8 +1003,7 @@
     } else {
       const img = $('imageFile').files[0];
       const aud = $('audioFile').files[0];
-      const audioStartSec = Math.max(0, parseFloat($('audioStartSec').value) || 0);
-      const durationSec = parseFloat($('audioDurationSec').value) || 5;
+      const r = getAudioRange();
 
       if (!img || !aud) {
         showMessage('Selecciona tanto una imagen como un audio.', 'err');
@@ -910,8 +1017,8 @@
 
       fd.append('image', img);
       fd.append('audio', aud);
-      fd.append('audioStartSec', String(audioStartSec));
-      fd.append('durationSec', String(durationSec));
+      fd.append('audioStartSec', String(r.start));
+      fd.append('durationSec', String(r.duration));
     }
 
     isSending = true;
