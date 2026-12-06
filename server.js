@@ -12,6 +12,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const MONGODB_URI = process.env.MONGODB_URI;
 const BOT_PHONE = (process.env.PHONE_NUMBER || '').replace(/\D/g, '');
+const RAW_CHANNEL = (process.env.CHANNEL_JID || process.env.CHANNEL_URL || '').trim();
 
 const TMP_DIR = path.join(__dirname, 'tmp');
 if (!fs.existsSync(TMP_DIR)) fs.mkdirSync(TMP_DIR, { recursive: true });
@@ -28,6 +29,7 @@ let sock = null;
 let baileysMod = null;
 let mongoClient = null;
 let botConnected = false;
+let resolvedChannelJid = null;
 let lastQrDataUrl = null;
 let lastPairingCode = null;
 let statusMessage = 'Iniciando conexión...';
@@ -74,6 +76,31 @@ async function getCollection() {
     await mongoClient.connect();
   }
   return mongoClient.db('stickerbot').collection('auth_state');
+}
+
+async function resolveChannelJid() {
+  if (resolvedChannelJid) return resolvedChannelJid;
+  if (!RAW_CHANNEL) {
+    throw new Error('Falta configurar la variable CHANNEL_URL en Render.');
+  }
+  if (RAW_CHANNEL.endsWith('@newsletter')) {
+    resolvedChannelJid = RAW_CHANNEL;
+    return resolvedChannelJid;
+  }
+
+  const match = RAW_CHANNEL.match(/whatsapp\.com\/channel\/([A-Za-z0-9_-]+)/);
+  const inviteCode = match ? match[1] : RAW_CHANNEL;
+
+  if (typeof sock?.newsletterMetadata === 'function') {
+    const meta = await sock.newsletterMetadata('invite', inviteCode);
+    if (meta?.id) {
+      resolvedChannelJid = meta.id;
+      console.log('Canal vinculado correctamente:', resolvedChannelJid);
+      return resolvedChannelJid;
+    }
+  }
+
+  throw new Error('No se pudo leer el enlace del canal. Verifica CHANNEL_URL en Render.');
 }
 
 async function useMongoAuthState(collection, initAuthCreds, BufferJSON, proto, forceClean) {
@@ -146,36 +173,18 @@ async function useMongoAuthState(collection, initAuthCreds, BufferJSON, proto, f
   };
 }
 
-async function sendAudioSticker(jid, webpBuffer, oggBuffer) {
-  const { prepareWAMessageMedia, generateWAMessageFromContent } = await getBaileys();
+async function publishToChannel(channelJid, webpBuffer, oggBuffer) {
+  await sock.sendMessage(channelJid, {
+    sticker: webpBuffer
+  });
 
-  const stickerMedia = await prepareWAMessageMedia(
-    { sticker: webpBuffer },
-    { upload: sock.waUploadToServer }
-  );
-  stickerMedia.stickerMessage.isAnimated = true;
+  await new Promise((r) => setTimeout(r, 800));
 
-  const audioMedia = await prepareWAMessageMedia(
-    { audio: oggBuffer, mimetype: 'audio/ogg; codecs=opus', ptt: true },
-    { upload: sock.waUploadToServer }
-  );
-
-  const botJid = (sock.user?.id || '').replace(/:\d+@/, '@');
-  audioMedia.audioMessage.contextInfo = {
-    stanzaId: crypto.randomBytes(8).toString('hex').toUpperCase(),
-    participant: botJid,
-    quotedMessage: {
-      stickerMessage: stickerMedia.stickerMessage
-    }
-  };
-
-  const msg = generateWAMessageFromContent(
-    jid,
-    { audioMessage: audioMedia.audioMessage },
-    { userJid: sock.user.id }
-  );
-
-  await sock.relayMessage(jid, msg.message, { messageId: msg.key.id });
+  await sock.sendMessage(channelJid, {
+    audio: oggBuffer,
+    mimetype: 'audio/ogg; codecs=opus',
+    ptt: true
+  });
 }
 
 async function startWhatsAppBot(usePairingCode = false, forceClean = false) {
@@ -266,6 +275,7 @@ async function startWhatsAppBot(usePairingCode = false, forceClean = false) {
         await savePromise;
         await saveCreds();
         console.log('BOT CONECTADO EXITOSAMENTE A WHATSAPP');
+        resolveChannelJid().catch((e) => console.error('Aviso canal:', e.message));
       } else if (connection === 'close') {
         botConnected = false;
         await savePromise;
@@ -319,6 +329,8 @@ app.get('/health', (req, res) => {
   res.json({
     ok: true,
     botConnected,
+    channelConfigured: Boolean(RAW_CHANNEL),
+    channelUrl: RAW_CHANNEL.startsWith('http') ? RAW_CHANNEL : '',
     qrDataUrl: lastQrDataUrl,
     pairingCode: lastPairingCode,
     statusMessage
@@ -371,7 +383,7 @@ app.get('/vincular', (req, res) => {
     </div>
     <div id="doneArea" style="display:none;">
       <div class="ok">BOT CONECTADO EXITOSAMENTE</div>
-      <a href="/" class="go">Ir a enviar Stickers con Audio</a>
+      <a href="/" class="go">Ir a publicar Stickers en el Canal</a>
     </div>
   </div>
   <script>
@@ -418,7 +430,6 @@ app.post(
     const videoFile = req.files?.video?.[0];
     const imageFile = req.files?.image?.[0];
     const audioFile = req.files?.audio?.[0];
-    const targetPhone = (req.body?.phone || '').replace(/\D/g, '');
 
     const id = crypto.randomBytes(3).toString('hex').toUpperCase();
     const outWebp = path.join(TMP_DIR, `${id}.webp`);
@@ -426,15 +437,12 @@ app.post(
     const tempFiles = [videoFile?.path, imageFile?.path, audioFile?.path, outWebp, outOgg];
 
     try {
-      if (!targetPhone || targetPhone.length < 10) {
-        cleanupFiles(tempFiles);
-        return res.status(400).json({ error: 'Escribe tu número de WhatsApp completo con código de país (ejemplo: 584121234567).' });
-      }
-
       if (!botConnected || !sock) {
         cleanupFiles(tempFiles);
-        return res.status(503).json({ error: 'El bot aún se está reconectando. Espera 5 segundos y vuelve a intentar.' });
+        return res.status(503).json({ error: 'El bot aún se está conectando. Espera unos segundos y vuelve a intentar.' });
       }
+
+      const channelJid = await resolveChannelJid();
 
       if (videoFile) {
         await runFFmpeg([
@@ -475,21 +483,10 @@ app.post(
       const oggBuffer = fs.readFileSync(outOgg);
       cleanupFiles(tempFiles);
 
-      let targetJid = `${targetPhone}@s.whatsapp.net`;
-      try {
-        const [waInfo] = await sock.onWhatsApp(targetPhone);
-        if (waInfo) {
-          if (!waInfo.exists) {
-            return res.status(400).json({ error: 'Ese número no tiene WhatsApp activo. Revisa el código de país.' });
-          }
-          if (waInfo.jid) targetJid = waInfo.jid;
-        }
-      } catch (_) {}
-
       await new Promise((resolve, reject) => {
         sendQueue = sendQueue.then(async () => {
           try {
-            await sendAudioSticker(targetJid, webpBuffer, oggBuffer);
+            await publishToChannel(channelJid, webpBuffer, oggBuffer);
             resolve();
           } catch (err) {
             reject(err);
@@ -497,11 +494,14 @@ app.post(
         });
       });
 
-      res.json({ ok: true, sentTo: targetPhone });
+      res.json({
+        ok: true,
+        channelUrl: RAW_CHANNEL.startsWith('http') ? RAW_CHANNEL : ''
+      });
     } catch (err) {
       cleanupFiles(tempFiles);
-      console.error('Error creando/enviando sticker:', err.message);
-      res.status(500).json({ error: 'No se pudo convertir o enviar el sticker. Verifica que el archivo tenga sonido.' });
+      console.error('Error publicando en canal:', err.message);
+      res.status(500).json({ error: err.message || 'No se pudo publicar en el canal. Verifica que el bot sea el creador del canal.' });
     }
   }
 );
