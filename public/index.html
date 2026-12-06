@@ -3,118 +3,225 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Stickers con Audio al Canal</title>
+  <title>Sticker Studio • Stickers con Audio</title>
 
   <style>
+    :root {
+      --bg: #070b14;
+      --surface: #0f172a;
+      --surface-2: #162033;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #22c55e;
+      --accent-dark: #052e16;
+      --accent-glow: rgba(34, 197, 94, 0.28);
+      --blue: #3b82f6;
+      --danger: #ef4444;
+    }
+
     * {
       box-sizing: border-box;
-      font-family: system-ui, -apple-system, sans-serif;
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
     }
 
     body {
       margin: 0;
-      background: #0b1120;
-      color: #f8fafc;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 15% 15%, rgba(34, 197, 94, 0.12), transparent 40%),
+        radial-gradient(circle at 85% 85%, rgba(59, 130, 246, 0.12), transparent 45%),
+        var(--bg);
+      color: var(--text);
       display: flex;
       justify-content: center;
       align-items: center;
-      min-height: 100vh;
-      padding: 16px;
+      padding: 18px;
     }
 
     .card {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 18px;
-      max-width: 490px;
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      max-width: 470px;
       width: 100%;
       padding: 24px;
-      box-shadow: 0 15px 35px rgba(0,0,0,0.45);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
     }
 
-    .top {
+    /* HEADER */
+    .header {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
       margin-bottom: 18px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
       gap: 10px;
     }
 
-    h1 {
-      font-size: 1.25rem;
-      margin: 0;
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #22c55e, #10b981);
+      color: #052e16;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.15rem;
+      font-weight: 800;
+      box-shadow: 0 6px 18px var(--accent-glow);
+      flex-shrink: 0;
     }
 
-    .badge {
-      font-size: 0.78rem;
+    .brand-text h1 {
+      font-size: 1.12rem;
+      margin: 0;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-text p {
+      margin: 2px 0 0;
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .pill {
+      font-size: 0.73rem;
       padding: 5px 10px;
       border-radius: 999px;
       font-weight: 700;
-      background: #334155;
-      color: #cbd5e1;
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       white-space: nowrap;
     }
 
-    .badge.on {
-      background: #14532d;
-      color: #4ade80;
+    .pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #64748b;
     }
 
+    .pill.on {
+      background: rgba(34, 197, 94, 0.12);
+      color: #4ade80;
+      border-color: rgba(34, 197, 94, 0.3);
+    }
+
+    .pill.on .dot {
+      background: #22c55e;
+      box-shadow: 0 0 8px #22c55e;
+    }
+
+    .pill.creator {
+      background: rgba(250, 204, 21, 0.14);
+      color: #fde047;
+      border-color: rgba(250, 204, 21, 0.35);
+    }
+
+    .btn-channel-top {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(34, 197, 94, 0.14);
+      color: #4ade80;
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-decoration: none;
+      transition: all 0.2s ease;
+    }
+
+    .btn-channel-top:hover {
+      background: var(--accent);
+      color: var(--accent-dark);
+      transform: translateY(-1px);
+    }
+
+    /* SEGMENTED TABS */
     .tabs {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 8px;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
       margin-bottom: 18px;
+      gap: 4px;
     }
 
     .tab {
-      background: #0f172a;
-      color: #94a3b8;
-      border: 1px solid #334155;
-      padding: 11px 5px;
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      padding: 10px 8px;
       border-radius: 10px;
-      font-weight: 600;
+      font-weight: 700;
+      font-size: 0.85rem;
       cursor: pointer;
+      transition: all 0.2s ease;
     }
 
     .tab.active {
-      background: #22c55e;
-      color: #052e16;
-      border-color: #22c55e;
+      background: var(--surface-2);
+      color: var(--text);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--border-strong);
     }
 
     .section {
-      margin-bottom: 15px;
+      margin-bottom: 14px;
     }
 
     label {
       display: block;
-      font-size: 0.86rem;
+      font-size: 0.8rem;
       color: #cbd5e1;
       margin-bottom: 6px;
       font-weight: 600;
     }
 
-    input[type="file"],
     input[type="url"],
     input[type="number"],
-    select {
+    input[type="password"] {
       width: 100%;
-      background: #0f172a;
-      border: 1px solid #334155;
-      color: #f8fafc;
-      padding: 11px 12px;
-      border-radius: 10px;
-      font-size: 0.9rem;
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      padding: 11px 13px;
+      border-radius: 12px;
+      font-size: 0.88rem;
+      transition: border-color 0.2s, box-shadow 0.2s;
     }
 
-    input[type="file"] {
-      cursor: pointer;
-    }
-
-    input:focus, select:focus {
-      outline: 2px solid #22c55e;
-      border-color: #22c55e;
+    input:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.16);
     }
 
     .url-row {
@@ -126,108 +233,200 @@
       flex: 1;
     }
 
-    .btn-load {
-      background: #2563eb;
-      color: #eff6ff;
+    .btn-url {
+      background: linear-gradient(135deg, #3b82f6, #2563eb);
+      color: #fff;
       border: none;
-      padding: 0 14px;
-      border-radius: 10px;
+      padding: 0 15px;
+      border-radius: 12px;
       font-weight: 700;
-      font-size: 0.84rem;
+      font-size: 0.82rem;
       cursor: pointer;
       white-space: nowrap;
+      transition: transform 0.15s, opacity 0.2s;
     }
 
-    .btn-load:disabled {
-      opacity: 0.55;
+    .btn-url:hover:not(:disabled) {
+      transform: translateY(-1px);
+    }
+
+    .btn-url:disabled {
+      opacity: 0.5;
       cursor: not-allowed;
     }
 
-    .separator {
+    .divider {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       color: #64748b;
-      font-size: 0.78rem;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
       margin: 14px 0;
     }
 
-    .separator::before,
-    .separator::after {
+    .divider::before,
+    .divider::after {
       content: "";
       height: 1px;
-      background: #475569;
+      background: var(--border);
       flex: 1;
     }
 
-    .hint {
-      color: #94a3b8;
-      font-size: 0.77rem;
-      line-height: 1.45;
-      margin-top: 5px;
-    }
-
-    /* EDITOR DE ESCENA */
-    .editor-box {
-      background: #0f172a;
-      border: 1px solid #334155;
+    /* UPLOAD DROPZONE */
+    .file-drop {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: rgba(7, 11, 20, 0.75);
+      border: 1.5px dashed var(--border-strong);
       border-radius: 14px;
       padding: 14px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-align: center;
+    }
+
+    .file-drop:hover {
+      border-color: var(--accent);
+      background: rgba(34, 197, 94, 0.05);
+    }
+
+    .file-drop input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+      width: 100%;
+      height: 100%;
+    }
+
+    .file-drop span {
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+
+    /* EDITOR + VISOR CUADRADO 512x512 */
+    .editor-box {
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 15px;
       margin-top: 14px;
     }
 
-    .editor-header {
+    .editor-top {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 10px;
-      font-size: 0.85rem;
+      margin-bottom: 12px;
+      font-size: 0.8rem;
       font-weight: 700;
       color: #4ade80;
     }
 
-    .btn-clear {
-      background: #334155;
-      color: #e2e8f0;
-      border: none;
-      padding: 4px 10px;
+    .btn-ghost {
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
       border-radius: 8px;
-      font-size: 0.75rem;
+      font-size: 0.73rem;
+      font-weight: 600;
       cursor: pointer;
+      transition: all 0.15s;
     }
 
-    video {
-      width: 100%;
-      max-height: 250px;
-      background: #000;
-      border-radius: 10px;
-      display: block;
+    .btn-ghost:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    /* VISOR REAL 512x512 ARRASTRABLE */
+    .viewport-wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
       margin-bottom: 12px;
     }
 
-    audio {
+    .sticker-viewport {
+      position: relative;
+      width: 256px;
+      height: 256px;
+      border-radius: 22px;
+      overflow: hidden;
+      background: #020617;
+      border: 2px solid rgba(34, 197, 94, 0.65);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255,255,255,0.06);
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+    }
+
+    .sticker-viewport:active {
+      cursor: grabbing;
+    }
+
+    .sticker-viewport video,
+    .sticker-viewport img {
+      position: absolute;
+      max-width: none;
+      max-height: none;
+      pointer-events: none;
+      user-select: none;
+      transform-origin: top left;
+    }
+
+    .viewport-badge {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(6px);
+      color: #e2e8f0;
+      font-size: 0.66rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.12);
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .viewport-hint {
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-top: 7px;
+      text-align: center;
+    }
+
+    .zoom-bar {
       width: 100%;
-      margin-bottom: 10px;
-      height: 38px;
-    }
-
-    .img-preview {
-      width: 120px;
-      height: 120px;
-      object-fit: cover;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+      background: var(--surface);
+      padding: 8px 12px;
       border-radius: 12px;
-      border: 1px solid #334155;
-      display: block;
-      margin: 8px auto 12px;
+      border: 1px solid var(--border);
     }
 
-    .range-row {
-      margin-bottom: 10px;
+    .zoom-bar span {
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: #cbd5e1;
+      white-space: nowrap;
     }
 
     input[type="range"] {
       width: 100%;
-      accent-color: #22c55e;
+      accent-color: var(--accent);
       cursor: pointer;
     }
 
@@ -235,67 +434,102 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 10px;
+      margin-top: 10px;
       margin-bottom: 10px;
     }
 
-    .trim-actions {
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 7px;
+    }
+
+    .btn-row-2 {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 8px;
     }
 
-    .btn-sec {
-      background: #1e293b;
+    .btn-mini {
+      background: var(--surface-2);
       color: #e2e8f0;
-      border: 1px solid #475569;
-      padding: 9px 10px;
-      border-radius: 9px;
-      font-size: 0.8rem;
+      border: 1px solid var(--border);
+      padding: 8px 6px;
+      border-radius: 10px;
+      font-size: 0.75rem;
       font-weight: 700;
       cursor: pointer;
+      transition: all 0.15s;
     }
 
-    .btn-sec:hover {
-      background: #334155;
+    .btn-mini:hover {
+      background: #1e293b;
+      border-color: var(--border-strong);
     }
 
-    .btn-sec.previewing {
-      background: #14532d;
-      border-color: #22c55e;
+    .btn-mini.active-play {
+      background: rgba(34, 197, 94, 0.18);
+      border-color: var(--accent);
       color: #86efac;
     }
 
-    .clip-summary {
-      margin-top: 9px;
-      font-size: 0.8rem;
-      color: #38bdf8;
-      text-align: center;
+    .summary-chip {
+      margin-top: 10px;
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      color: #7dd3fc;
+      padding: 7px 10px;
+      border-radius: 10px;
+      font-size: 0.77rem;
       font-weight: 600;
+      text-align: center;
     }
 
-    .btn-send {
+    audio {
       width: 100%;
-      background: #22c55e;
-      color: #052e16;
+      height: 38px;
+      margin-bottom: 10px;
+      border-radius: 10px;
+    }
+
+    /* BOTÓN PRINCIPAL DE ENVÍO */
+    .btn-primary {
+      width: 100%;
+      background: linear-gradient(135deg, #22c55e, #16a34a);
+      color: #042411;
       border: none;
-      padding: 15px;
-      border-radius: 12px;
-      font-size: 1rem;
+      padding: 15px 18px;
+      border-radius: 14px;
+      font-size: 0.98rem;
       font-weight: 800;
+      letter-spacing: -0.01em;
       cursor: pointer;
-      margin-top: 14px;
+      margin-top: 16px;
+      box-shadow: 0 10px 26px var(--accent-glow);
+      transition: transform 0.18s ease, box-shadow 0.18s ease, opacity 0.2s;
     }
 
-    .btn-send:disabled {
-      opacity: 0.55;
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 32px rgba(34, 197, 94, 0.4);
+    }
+
+    .btn-primary:active:not(:disabled) {
+      transform: translateY(0);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.5;
       cursor: not-allowed;
+      box-shadow: none;
     }
 
+    /* MENSAJES DE ESTADO */
     .msg {
-      margin-top: 15px;
+      margin-top: 14px;
       padding: 14px;
-      border-radius: 12px;
-      font-size: 0.88rem;
+      border-radius: 14px;
+      font-size: 0.85rem;
       font-weight: 600;
       display: none;
       text-align: center;
@@ -305,45 +539,75 @@
 
     .msg.ok {
       display: block;
-      background: #14532d;
+      background: rgba(20, 83, 45, 0.65);
       color: #86efac;
-      border: 1px solid #16a34a;
+      border: 1px solid rgba(34, 197, 94, 0.45);
     }
 
     .msg.err {
       display: block;
-      background: #450a0a;
+      background: rgba(69, 10, 10, 0.75);
       color: #fca5a5;
-      border: 1px solid #dc2626;
+      border: 1px solid rgba(239, 68, 68, 0.45);
     }
 
     .msg.loading {
       display: block;
-      background: #172554;
+      background: rgba(23, 37, 84, 0.75);
       color: #bfdbfe;
-      border: 1px solid #2563eb;
+      border: 1px solid rgba(59, 130, 246, 0.45);
     }
 
-    .btn-ch {
-      display: inline-block;
+    .btn-open-channel {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
       margin-top: 12px;
       background: #22c55e;
       color: #052e16;
-      padding: 10px 18px;
-      border-radius: 10px;
+      padding: 11px 20px;
+      border-radius: 12px;
       text-decoration: none;
       font-weight: 800;
+      font-size: 0.86rem;
+      box-shadow: 0 6px 18px var(--accent-glow);
     }
 
     .hidden {
       display: none !important;
     }
 
+    /* FOOTER Y ACCESO CREADOR DISCRETO */
     .footer {
-      margin-top: 16px;
+      margin-top: 18px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
       color: #64748b;
-      font-size: 0.75rem;
-      text-align: center;
+      font-size: 0.73rem;
+    }
+
+    .creator-trigger {
+      background: transparent;
+      border: none;
+      color: #64748b;
+      font-size: 0.73rem;
+      cursor: pointer;
+      padding: 4px 6px;
+      border-radius: 6px;
+    }
+
+    .creator-trigger:hover {
+      color: #cbd5e1;
+    }
+
+    .creator-panel {
+      margin-top: 10px;
+      display: flex;
+      gap: 8px;
     }
   </style>
 </head>
@@ -352,17 +616,30 @@
 
 <div class="card">
 
-  <div class="top">
-    <h1>Sticker con Audio</h1>
-    <span id="botStatus" class="badge">Verificando...</span>
+  <div class="header">
+    <div class="brand">
+      <div class="brand-icon">🔊</div>
+      <div class="brand-text">
+        <h1>Sticker Studio</h1>
+        <p>Stickers con audio 512×512</p>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <span id="quotaPill" class="pill">4/4 hoy</span>
+      <span id="botStatus" class="pill"><span class="dot"></span>Conectando</span>
+      <a id="topChannelBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn-channel-top hidden">
+        Ver Canal ↗
+      </a>
+    </div>
   </div>
 
   <div class="tabs">
     <button type="button" class="tab active" id="tabVideo" onclick="setMode('video')">
-      Video / URL
+      🎬 Video o URL
     </button>
     <button type="button" class="tab" id="tabCombo" onclick="setMode('combo')">
-      Foto + Audio
+      🖼️ Foto + Audio
     </button>
   </div>
 
@@ -370,83 +647,87 @@
   <div id="boxVideo">
 
     <div class="section">
-      <label for="videoUrl">Pegar URL del video con audio</label>
+      <label for="videoUrl">Enlace de video (TikTok, Reels, YouTube, MP4...)</label>
       <div class="url-row">
         <input
           type="url"
           id="videoUrl"
-          placeholder="https://..."
+          placeholder="Pega aquí la URL del video..."
           autocomplete="url"
         />
-        <button type="button" class="btn-load" id="loadUrlBtn" onclick="cargarVideoUrl()">
-          Cargar escena
+        <button type="button" class="btn-url" id="loadUrlBtn" onclick="cargarVideoUrl()">
+          Cargar
         </button>
       </div>
-      <div class="hint">
-        Pega el enlace y pulsa <b>Cargar escena</b> para elegir inicio y fin (hasta 10s).
-      </div>
     </div>
 
-    <div class="separator">O SUBIR DESDE TU GALERÍA</div>
+    <div class="divider">O ELIGE DE TU GALERÍA</div>
 
     <div class="section">
-      <label for="videoFile">Seleccionar video de tu dispositivo</label>
-      <input
-        type="file"
-        id="videoFile"
-        accept="video/*"
-        onchange="cargarVideoGaleria(this)"
-      />
-      <div class="hint">
-        Soporta videos largos (hasta 100 MB). Elige segundo inicial y final (hasta 10s).
+      <div class="file-drop">
+        <input
+          type="file"
+          id="videoFile"
+          accept="video/*"
+          onchange="cargarVideoGaleria(this)"
+        />
+        <span>📁 Toca para seleccionar un video de tu dispositivo</span>
       </div>
     </div>
 
-    <!-- EDITOR DE ESCENA DE VIDEO -->
+    <!-- EDITOR CON VISOR REAL 512x512 -->
     <div id="videoEditor" class="editor-box hidden">
-      <div class="editor-header">
-        <span>✂️ Recortar escena (5s a 10s máx.)</span>
-        <button type="button" class="btn-clear" onclick="limpiarVideoEditor()">Quitar</button>
+      <div class="editor-top">
+        <span>✂️ Encuadra y recorta (máx. 10s)</span>
+        <button type="button" class="btn-ghost" onclick="limpiarVideoEditor()">Quitar</button>
       </div>
 
-      <video id="videoPlayer" controls playsinline></video>
+      <div class="viewport-wrapper">
+        <div class="sticker-viewport" id="videoViewport">
+          <span class="viewport-badge">512 × 512</span>
+          <video id="videoPlayer" playsinline></video>
+        </div>
+        <div class="viewport-hint">
+          Arrastra el video dentro del cuadro para ajustar la cara o escena
+        </div>
 
-      <div class="range-row">
-        <label for="startRange">Desliza el segundo inicial: <span id="videoTotalLabel">Duración total: 0.0s</span></label>
-        <input type="range" id="startRange" min="0" max="0" step="0.1" value="0" oninput="onSliderChange(this.value)" />
+        <div class="zoom-bar">
+          <span>🔍 Zoom <b id="zoomLabel">1.0x</b></span>
+          <input type="range" id="zoomRange" min="1" max="3" step="0.05" value="1" oninput="onZoomChange('video', this.value)" />
+          <button type="button" class="btn-ghost" onclick="resetCrop('video')">Centrar</button>
+        </div>
       </div>
+
+      <label for="startRange" style="font-size:0.75rem; color:#94a3b8;">
+        Mover en la línea de tiempo (<span id="videoTotalLabel">0.0s</span>)
+      </label>
+      <input type="range" id="startRange" min="0" max="0" step="0.1" value="0" oninput="onSliderChange(this.value)" />
 
       <div class="trim-grid">
         <div>
-          <label for="startSec">Desde segundo (Inicio)</label>
+          <label for="startSec">Inicio (seg)</label>
           <input type="number" id="startSec" min="0" step="0.1" value="0" oninput="onStartInputChange(this.value)" />
         </div>
         <div>
-          <label for="endSec">Hasta segundo (Fin)</label>
-          <input type="number" id="endSec" min="0.5" step="0.1" value="10" oninput="onEndInputChange(this.value)" />
+          <label for="endSec">Fin (seg)</label>
+          <input type="number" id="endSec" min="0.5" step="0.1" value="10" oninput="onEndInputChange()" />
         </div>
       </div>
 
-      <div class="trim-actions">
-        <button type="button" class="btn-sec" onclick="usarInicioActualVideo()">
-          📍 Marcar inicio aquí
+      <div class="btn-row">
+        <button type="button" class="btn-mini" onclick="usarInicioActualVideo()">
+          📍 Inicio aquí
         </button>
-        <button type="button" class="btn-sec" onclick="usarFinActualVideo()">
-          🏁 Marcar fin aquí
+        <button type="button" class="btn-mini" onclick="usarFinActualVideo()">
+          🏁 Fin aquí
         </button>
-      </div>
-
-      <div class="trim-actions" style="margin-top: 8px;">
-        <button type="button" class="btn-sec" onclick="ajustarRangoRapido(5)">
-          ⏱️ Rango 5s
-        </button>
-        <button type="button" class="btn-sec" id="previewClipBtn" onclick="togglePrevisualizarClip()">
-          ▶️ Probar recorte
+        <button type="button" class="btn-mini" id="previewClipBtn" onclick="togglePrevisualizarClip()">
+          ▶️ Probar
         </button>
       </div>
 
-      <div class="clip-summary" id="clipSummary">
-        Recorte: 0.0s → 10.0s (Duración: 10.0s / máx. 10s)
+      <div class="summary-chip" id="clipSummary">
+        Escena: 0.0s → 10.0s (10.0s)
       </div>
     </div>
 
@@ -456,44 +737,66 @@
   <div id="boxCombo" class="hidden">
 
     <div class="section">
-      <label for="imageFile">Seleccionar imagen o foto</label>
-      <input type="file" id="imageFile" accept="image/*" onchange="previsualizarImagen(this)" />
-      <img id="imgPreview" class="img-preview hidden" alt="Vista previa" />
+      <label>1. Imagen del sticker</label>
+      <div class="file-drop">
+        <input type="file" id="imageFile" accept="image/*" onchange="previsualizarImagen(this)" />
+        <span>🖼️ Seleccionar imagen o foto</span>
+      </div>
     </div>
 
-    <div class="section">
-      <label for="audioFile">Seleccionar audio</label>
-      <input type="file" id="audioFile" accept="audio/*" onchange="cargarAudioEditor(this)" />
+    <div id="imageCropBox" class="editor-box hidden">
+      <div class="editor-top">
+        <span>📐 Encuadre 512 × 512</span>
+        <button type="button" class="btn-ghost" onclick="resetCrop('image')">Centrar</button>
+      </div>
+      <div class="viewport-wrapper" style="margin-bottom:0;">
+        <div class="sticker-viewport" id="imageViewport">
+          <span class="viewport-badge">512 × 512</span>
+          <img id="imgPreview" alt="Vista previa" />
+        </div>
+        <div class="zoom-bar">
+          <span>🔍 Zoom <b id="imgZoomLabel">1.0x</b></span>
+          <input type="range" id="imgZoomRange" min="1" max="3" step="0.05" value="1" oninput="onZoomChange('image', this.value)" />
+        </div>
+      </div>
+    </div>
+
+    <div class="section" style="margin-top:14px;">
+      <label>2. Audio del sticker</label>
+      <div class="file-drop">
+        <input type="file" id="audioFile" accept="audio/*" onchange="cargarAudioEditor(this)" />
+        <span>🎵 Seleccionar archivo de audio</span>
+      </div>
     </div>
 
     <div id="audioEditor" class="editor-box hidden">
-      <div class="editor-header">
-        <span>✂️ Recortar fragmento de audio (máx. 10s)</span>
+      <div class="editor-top">
+        <span>✂️ Recortar audio (máx. 10s)</span>
       </div>
       <audio id="audioPlayer" controls></audio>
 
       <div class="trim-grid">
         <div>
-          <label for="audioStartSec">Desde segundo (Inicio)</label>
-          <input type="number" id="audioStartSec" min="0" step="0.1" value="0" oninput="onAudioStartInputChange(this.value)" />
+          <label for="audioStartSec">Inicio (seg)</label>
+          <input type="number" id="audioStartSec" min="0" step="0.1" value="0" oninput="onAudioStartInputChange()" />
         </div>
         <div>
-          <label for="audioEndSec">Hasta segundo (Fin)</label>
-          <input type="number" id="audioEndSec" min="0.5" step="0.1" value="10" oninput="onAudioEndInputChange(this.value)" />
+          <label for="audioEndSec">Fin (seg)</label>
+          <input type="number" id="audioEndSec" min="0.5" step="0.1" value="10" oninput="onAudioEndInputChange()" />
         </div>
       </div>
 
-      <div class="trim-actions">
-        <button type="button" class="btn-sec" onclick="usarInicioActualAudio()">
-          📍 Marcar inicio aquí
+      <div class="btn-row-2">
+        <button type="button" class="btn-mini" onclick="usarInicioActualAudio()">
+          📍 Inicio aquí
         </button>
-        <button type="button" class="btn-sec" id="previewAudioBtn" onclick="togglePrevisualizarAudio()">
+        <button type="button" class="btn-mini" id="previewAudioBtn" onclick="togglePrevisualizarAudio()">
           ▶️ Probar audio
         </button>
       </div>
 
-      <div class="clip-summary" id="audioSummary">
-        Audio: 0.0s → 10.0s (Duración: 10.0s / máx. 10s)
+      <div class="summary-chip" id="audioSummary">
+        Audio: 0.0s → 10.0s (10.0s)
       </div>
     </div>
 
@@ -501,23 +804,32 @@
 
   <button
     type="button"
-    class="btn-send"
+    class="btn-primary"
     id="sendBtn"
     onclick="publicarSticker()"
   >
-    Convertir y Publicar en el Canal
+    ✨ Crear y Enviar al Canal
   </button>
 
   <div id="resultMsg" class="msg"></div>
 
   <div class="footer">
-    STICKER AUDIOS 26 • Publicación directa al canal
+    <span>STICKER AUDIOS 26</span>
+    <button type="button" class="creator-trigger" id="creatorBtn" onclick="toggleCreatorPanel()">
+      🔑 Creador
+    </button>
+  </div>
+
+  <div id="creatorPanel" class="creator-panel hidden">
+    <input type="password" id="creatorKeyInput" placeholder="Clave de creador..." />
+    <button type="button" class="btn-url" onclick="guardarClaveCreador()">Activar</button>
   </div>
 
 </div>
 
 <script>
   const MAX_STICKER_SECONDS = 10;
+  const VIEWPORT_SIZE = 256;
 
   let mode = 'video';
   let botIsConnected = false;
@@ -528,8 +840,22 @@
   let isLoopingClip = false;
   let isLoopingAudio = false;
   let totalVideoSec = 0;
+  let creatorKey = localStorage.getItem('sticker_creator_key') || '';
+
+  // Estado de encuadre 512x512 (zoom >= 1, panX/panY en [0, 1])
+  const cropState = {
+    video: { zoom: 1, panX: 0.5, panY: 0.5, natW: 512, natH: 512 },
+    image: { zoom: 1, panX: 0.5, panY: 0.5, natW: 512, natH: 512 }
+  };
 
   const $ = (id) => document.getElementById(id);
+
+  // Permite activar clave directamente por URL (?creator=CLAVE)
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get('creator')) {
+    creatorKey = urlParams.get('creator').trim();
+    localStorage.setItem('sticker_creator_key', creatorKey);
+  }
 
   function setMode(m) {
     if (isSending) return;
@@ -556,29 +882,176 @@
     msg.style.display = 'none';
   }
 
+  function updateQuotaUI(isCreator, remainingToday, dailyLimit) {
+    const pill = $('quotaPill');
+    if (isCreator) {
+      pill.textContent = '∞ Creador';
+      pill.classList.add('creator');
+      $('creatorBtn').textContent = '✅ Creador activo';
+    } else {
+      const rem = remainingToday !== null && remainingToday !== undefined ? remainingToday : (dailyLimit || 4);
+      pill.textContent = `${rem}/${dailyLimit || 4} hoy`;
+      pill.classList.remove('creator');
+      $('creatorBtn').textContent = '🔑 Creador';
+    }
+  }
+
+  function toggleCreatorPanel() {
+    const panel = $('creatorPanel');
+    panel.classList.toggle('hidden');
+    if (!panel.classList.contains('hidden')) {
+      $('creatorKeyInput').value = creatorKey;
+      $('creatorKeyInput').focus();
+    }
+  }
+
+  async function guardarClaveCreador() {
+    creatorKey = $('creatorKeyInput').value.trim();
+    if (creatorKey) {
+      localStorage.setItem('sticker_creator_key', creatorKey);
+    } else {
+      localStorage.removeItem('sticker_creator_key');
+    }
+    $('creatorPanel').classList.add('hidden');
+    await checkBot();
+  }
+
   async function checkBot() {
     try {
-      const r = await fetch('/health', { cache: 'no-store' });
+      const headers = {};
+      if (creatorKey) headers['x-creator-key'] = creatorKey;
+
+      const r = await fetch('/health', { cache: 'no-store', headers });
       if (!r.ok) throw new Error();
       const d = await r.json();
       botIsConnected = Boolean(d.botConnected);
+
       const badge = $('botStatus');
       if (botIsConnected) {
-        badge.textContent = 'Bot conectado';
+        badge.innerHTML = '<span class="dot"></span>En línea';
         badge.classList.add('on');
       } else {
-        badge.textContent = 'Bot desconectado';
+        badge.innerHTML = '<span class="dot"></span>Desconectado';
         badge.classList.remove('on');
       }
+
+      if (d.channelUrl) {
+        const topBtn = $('topChannelBtn');
+        topBtn.href = d.channelUrl;
+        topBtn.classList.remove('hidden');
+      }
+
+      updateQuotaUI(d.isCreator, d.remainingToday, d.dailyLimit);
     } catch (_) {
       botIsConnected = false;
-      $('botStatus').textContent = 'Sin conexión';
+      $('botStatus').innerHTML = '<span class="dot"></span>Sin red';
       $('botStatus').classList.remove('on');
     }
   }
 
   checkBot();
-  setInterval(checkBot, 5000);
+  setInterval(checkBot, 8000);
+
+  // =====================================================
+  // VISOR INTERACTIVO 512x512 (ARRASTRE + ZOOM)
+  // =====================================================
+
+  function applyMediaTransform(type) {
+    const state = cropState[type];
+    const el = type === 'video' ? $('videoPlayer') : $('imgPreview');
+    if (!el || !state.natW || !state.natH) return;
+
+    const baseScale = Math.max(VIEWPORT_SIZE / state.natW, VIEWPORT_SIZE / state.natH);
+    const dispW = state.natW * baseScale * state.zoom;
+    const dispH = state.natH * baseScale * state.zoom;
+
+    const maxOffsetX = Math.max(0, dispW - VIEWPORT_SIZE);
+    const maxOffsetY = Math.max(0, dispH - VIEWPORT_SIZE);
+
+    const left = -maxOffsetX * state.panX;
+    const top = -maxOffsetY * state.panY;
+
+    el.style.width = `${dispW}px`;
+    el.style.height = `${dispH}px`;
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+  }
+
+  function onZoomChange(type, val) {
+    const z = Math.min(3, Math.max(1, parseFloat(val) || 1));
+    cropState[type].zoom = z;
+    if (type === 'video') {
+      $('zoomLabel').textContent = `${z.toFixed(1)}x`;
+    } else {
+      $('imgZoomLabel').textContent = `${z.toFixed(1)}x`;
+    }
+    applyMediaTransform(type);
+  }
+
+  function resetCrop(type) {
+    cropState[type].zoom = 1;
+    cropState[type].panX = 0.5;
+    cropState[type].panY = 0.5;
+    if (type === 'video') {
+      $('zoomRange').value = '1';
+      $('zoomLabel').textContent = '1.0x';
+    } else {
+      $('imgZoomRange').value = '1';
+      $('imgZoomLabel').textContent = '1.0x';
+    }
+    applyMediaTransform(type);
+  }
+
+  function setupViewportDrag(viewportId, type) {
+    const vp = $(viewportId);
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let startPanX = 0.5;
+    let startPanY = 0.5;
+
+    vp.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      startPanX = cropState[type].panX;
+      startPanY = cropState[type].panY;
+      vp.setPointerCapture(e.pointerId);
+    });
+
+    vp.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const state = cropState[type];
+      const baseScale = Math.max(VIEWPORT_SIZE / state.natW, VIEWPORT_SIZE / state.natH);
+      const dispW = state.natW * baseScale * state.zoom;
+      const dispH = state.natH * baseScale * state.zoom;
+      const maxOffsetX = dispW - VIEWPORT_SIZE;
+      const maxOffsetY = dispH - VIEWPORT_SIZE;
+
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+
+      if (maxOffsetX > 1) {
+        state.panX = Math.min(1, Math.max(0, startPanX - dx / maxOffsetX));
+      }
+      if (maxOffsetY > 1) {
+        state.panY = Math.min(1, Math.max(0, startPanY - dy / maxOffsetY));
+      }
+      applyMediaTransform(type);
+    });
+
+    const stopDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      try { vp.releasePointerCapture(e.pointerId); } catch (_) {}
+    };
+
+    vp.addEventListener('pointerup', stopDrag);
+    vp.addEventListener('pointercancel', stopDrag);
+  }
+
+  setupViewportDrag('videoViewport', 'video');
+  setupViewportDrag('imageViewport', 'image');
 
   // =====================================================
   // CÁLCULO DE RANGO INICIO -> FIN (MÁX. 10s)
@@ -619,9 +1092,8 @@
     if (updateEndField) {
       $('endSec').value = r.end.toFixed(1);
     }
-    const cappedNote = (parseFloat($('endSec').value) - r.start) > MAX_STICKER_SECONDS ? ' • Ajustado a máx. 10s' : '';
     $('clipSummary').textContent =
-      `Recorte: ${r.start.toFixed(1)}s → ${r.end.toFixed(1)}s (Duración: ${r.duration.toFixed(1)}s${cappedNote})`;
+      `Escena: ${r.start.toFixed(1)}s → ${r.end.toFixed(1)}s (${r.duration.toFixed(1)}s)`;
   }
 
   function getAudioRange() {
@@ -642,7 +1114,7 @@
     $('audioStartSec').value = r.start.toFixed(1);
     $('audioEndSec').value = r.end.toFixed(1);
     $('audioSummary').textContent =
-      `Audio: ${r.start.toFixed(1)}s → ${r.end.toFixed(1)}s (Duración: ${r.duration.toFixed(1)}s / máx. 10s)`;
+      `Audio: ${r.start.toFixed(1)}s → ${r.end.toFixed(1)}s (${r.duration.toFixed(1)}s)`;
   }
 
   // =====================================================
@@ -657,12 +1129,12 @@
     if (vp) vp.pause();
     if (ap) ap.pause();
     if ($('previewClipBtn')) {
-      $('previewClipBtn').textContent = '▶️ Probar recorte';
-      $('previewClipBtn').classList.remove('previewing');
+      $('previewClipBtn').textContent = '▶️ Probar';
+      $('previewClipBtn').classList.remove('active-play');
     }
     if ($('previewAudioBtn')) {
       $('previewAudioBtn').textContent = '▶️ Probar audio';
-      $('previewAudioBtn').classList.remove('previewing');
+      $('previewAudioBtn').classList.remove('active-play');
     }
   }
 
@@ -673,6 +1145,10 @@
     $('videoEditor').classList.remove('hidden');
 
     player.onloadedmetadata = () => {
+      cropState.video.natW = player.videoWidth || 512;
+      cropState.video.natH = player.videoHeight || 512;
+      resetCrop('video');
+
       totalVideoSec = Number.isFinite(player.duration) ? player.duration : 0;
       const maxStart = Math.max(0, totalVideoSec - 0.5);
       $('startRange').max = maxStart.toFixed(1);
@@ -686,7 +1162,7 @@
 
       $('endSec').max = totalVideoSec > 0 ? totalVideoSec.toFixed(1) : '999';
       $('endSec').value = defaultEnd.toFixed(1);
-      $('videoTotalLabel').textContent = `Duración total: ${totalVideoSec.toFixed(1)}s`;
+      $('videoTotalLabel').textContent = `${totalVideoSec.toFixed(1)}s total`;
 
       syncVideoInputsFromRange(getVideoRange(), true);
     };
@@ -746,8 +1222,8 @@
     activePreviewId = null;
     const btn = $('loadUrlBtn');
     btn.disabled = true;
-    btn.textContent = 'Cargando...';
-    showMessage('Descargando video para abrir el recortador de escena...', 'loading');
+    btn.textContent = '...';
+    showMessage('Cargando video para encuadrar y recortar...', 'loading');
 
     try {
       const res = await fetch('/api/preview-url', {
@@ -767,7 +1243,7 @@
       showMessage(err.message, 'err');
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Cargar escena';
+      btn.textContent = 'Cargar';
     }
   }
 
@@ -847,13 +1323,6 @@
     syncVideoInputsFromRange(getVideoRange(), true);
   }
 
-  function ajustarRangoRapido(seg) {
-    const start = Math.max(0, parseFloat($('startSec').value) || 0);
-    const targetEnd = start + Math.min(MAX_STICKER_SECONDS, seg);
-    $('endSec').value = targetEnd.toFixed(1);
-    syncVideoInputsFromRange(getVideoRange(), true);
-  }
-
   function togglePrevisualizarClip() {
     const player = $('videoPlayer');
     const btn = $('previewClipBtn');
@@ -866,8 +1335,8 @@
     isLoopingClip = true;
     player.currentTime = r.start;
     player.play().catch(() => {});
-    btn.textContent = '⏹️ Detener prueba';
-    btn.classList.add('previewing');
+    btn.textContent = '⏹️ Parar';
+    btn.classList.add('active-play');
   }
 
   // =====================================================
@@ -878,11 +1347,16 @@
     const file = input.files && input.files[0];
     const img = $('imgPreview');
     if (!file) {
-      img.classList.add('hidden');
+      $('imageCropBox').classList.add('hidden');
       return;
     }
+    img.onload = () => {
+      cropState.image.natW = img.naturalWidth || 512;
+      cropState.image.natH = img.naturalHeight || 512;
+      resetCrop('image');
+    };
     img.src = URL.createObjectURL(file);
-    img.classList.remove('hidden');
+    $('imageCropBox').classList.remove('hidden');
   }
 
   function cargarAudioEditor(input) {
@@ -940,8 +1414,8 @@
     isLoopingAudio = true;
     ap.currentTime = r.start;
     ap.play().catch(() => {});
-    btn.textContent = '⏹️ Detener prueba';
-    btn.classList.add('previewing');
+    btn.textContent = '⏹️ Detener';
+    btn.classList.add('active-play');
   }
 
   // =====================================================
@@ -959,6 +1433,9 @@
     }
 
     const fd = new FormData();
+    if (creatorKey) {
+      fd.append('creatorKey', creatorKey);
+    }
 
     if (mode === 'video') {
       const url = $('videoUrl').value.trim();
@@ -977,6 +1454,9 @@
 
       fd.append('startSec', String(r.start));
       fd.append('durationSec', String(r.duration));
+      fd.append('zoom', String(cropState.video.zoom));
+      fd.append('panX', String(cropState.video.panX));
+      fd.append('panY', String(cropState.video.panY));
 
       if (activePreviewId) {
         fd.append('previewId', activePreviewId);
@@ -1019,26 +1499,32 @@
       fd.append('audio', aud);
       fd.append('audioStartSec', String(r.start));
       fd.append('durationSec', String(r.duration));
+      fd.append('zoom', String(cropState.image.zoom));
+      fd.append('panX', String(cropState.image.panX));
+      fd.append('panY', String(cropState.image.panY));
     }
 
     isSending = true;
     const btn = $('sendBtn');
     btn.disabled = true;
-    btn.textContent = 'Recortando y publicando...';
+    btn.textContent = '⏳ Sincronizando y enviando...';
 
     showMessage(
-      'Procesando escena seleccionada y publicando sticker con audio en el canal...',
+      'Creando sticker 512×512 con audio sincronizado y enviándolo al canal...',
       'loading'
     );
 
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 180000);
+      const headers = {};
+      if (creatorKey) headers['x-creator-key'] = creatorKey;
 
       let res;
       try {
         res = await fetch('/api/create', {
           method: 'POST',
+          headers,
           body: fd,
           signal: controller.signal
         });
@@ -1051,33 +1537,37 @@
         throw new Error(data.error || 'No se pudo publicar el contenido.');
       }
 
+      updateQuotaUI(data.isCreator, data.remainingToday, data.dailyLimit);
+
       clearMessage();
       const msg = $('resultMsg');
       msg.className = 'msg ok';
       msg.style.display = 'block';
 
       const title = document.createElement('div');
-      title.textContent = '¡Sticker con audio publicado en el canal!';
+      title.style.fontSize = '0.95rem';
+      title.textContent = '¡Sticker enviado al canal con éxito!';
       msg.appendChild(title);
 
       const detail = document.createElement('p');
+      detail.style.margin = '6px 0 0';
       detail.textContent = data.message || 'Publicado correctamente.';
       msg.appendChild(detail);
 
       if (data.channelUrl) {
         const link = document.createElement('a');
-        link.className = 'btn-ch';
+        link.className = 'btn-open-channel';
         link.href = data.channelUrl;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.textContent = 'Abrir Canal de WhatsApp';
+        link.textContent = 'Abrir Canal de WhatsApp ↗';
         msg.appendChild(link);
       }
 
       limpiarVideoEditor();
       $('imageFile').value = '';
       $('audioFile').value = '';
-      $('imgPreview').classList.add('hidden');
+      $('imageCropBox').classList.add('hidden');
       $('audioEditor').classList.add('hidden');
     } catch (err) {
       const message = err.name === 'AbortError'
@@ -1087,7 +1577,7 @@
     } finally {
       isSending = false;
       btn.disabled = false;
-      btn.textContent = 'Convertir y Publicar en el Canal';
+      btn.textContent = '✨ Crear y Enviar al Canal';
       checkBot();
     }
   }
