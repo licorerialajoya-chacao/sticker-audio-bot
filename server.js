@@ -23,7 +23,7 @@ fs.mkdirSync(TMP_DIR, { recursive: true });
 
 const upload = multer({
   dest: TMP_DIR,
-  limits: { fileSize: 20 * 1024 * 1024, files: 2 }
+  limits: { fileSize: 100 * 1024 * 1024, files: 2 }
 });
 
 app.use(express.json({ limit: '1mb' }));
@@ -44,15 +44,27 @@ let sendQueue = Promise.resolve();
 let httpServer = null;
 let soundStickerMod = null;
 
+// Cache temporal de videos descargados desde URL para previsualizar y recortar
+const previewCache = new Map();
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [id, entry] of previewCache.entries()) {
+    if (entry.expiresAt <= now) {
+      cleanupFiles([entry.filePath]);
+      previewCache.delete(id);
+    }
+  }
+}, 5 * 60 * 1000);
+
 // =====================================================
-// ENVÍO NATIVO DE STICKERS CON AUDIO
+// ENVÍO NATIVO DE STICKERS CON AUDIO (COMPATIBLE CON CANAL)
 // =====================================================
 
 async function getSoundStickerLibrary() {
   if (!soundStickerMod) {
     soundStickerMod = await import('wa-sound-sticker');
   }
-
   return soundStickerMod;
 }
 
@@ -89,28 +101,35 @@ async function sendNativeSoundSticker(
 
   const isVideo = Boolean(options.useVideoAudio);
   const maxDurationSec = isVideo ? 5 : 10;
+  const durationSec = Math.min(
+    maxDurationSec,
+    Math.max(1, Number(options.durationSec) || maxDurationSec)
+  );
+
+  // En canales (@newsletter) WhatsApp exige subida sin cifrado E2EE (newsletter: true)
+  const isNewsletter = channelJid.endsWith('@newsletter');
+  const baileysForSend = isNewsletter
+    ? {
+        ...baileysMod,
+        prepareWAMessageMedia: (message, uploadOpts) =>
+          baileysMod.prepareWAMessageMedia(message, {
+            ...uploadOpts,
+            newsletter: true
+          })
+      }
+    : baileysMod;
 
   const result = await sendSoundSticker(sock, channelJid, {
     filePath: visualFile,
-
     ...(audioFile ? { audioPath: audioFile } : {}),
-
-    ...(isVideo && !audioFile
-      ? { useVideoAudio: true }
-      : {}),
-
-    durationSec: maxDurationSec,
+    ...(isVideo && !audioFile ? { useVideoAudio: true } : {}),
+    durationSec,
     maxDurationSec,
-
     fit: 'cover',
-
     packName: 'STICKER AUDIOS 26',
     publisher: 'STICKER AUDIOS 26',
-
     emojis: ['🔊'],
-
-    baileys: baileysMod,
-
+    baileys: baileysForSend,
     logger: pino({ level: 'silent' })
   });
 
@@ -120,7 +139,8 @@ async function sendNativeSoundSticker(
     );
   }
 
-  console.log('Sticker con audio enviado al canal:', {
+  console.log('Sticker con audio publicado en el canal:', {
+    channelJid,
     messageId: result.messageId,
     webpBytes: result.webpBytes,
     audioBytes: result.audioBytes,
@@ -131,7 +151,7 @@ async function sendNativeSoundSticker(
 }
 
 // =====================================================
-// COMANDOS DEL SISTEMA
+// COMANDOS DEL SISTEMA Y RECORTE CON FFMPEG
 // =====================================================
 
 function runCommand(command, args, timeout = 120000) {
@@ -152,7 +172,6 @@ function runCommand(command, args, timeout = 120000) {
             )
           );
         }
-
         resolve({ stdout, stderr });
       }
     );
@@ -164,7 +183,6 @@ const runFFmpeg = args => runCommand('ffmpeg', args, 120000);
 function cleanupFiles(files) {
   for (const file of files) {
     if (!file) continue;
-
     try {
       if (fs.existsSync(file)) {
         fs.unlinkSync(file);
@@ -175,25 +193,101 @@ function cleanupFiles(files) {
   }
 }
 
+async function trimVideoClip(
+  inputPath,
+  outputPath,
+  startSec,
+  durationSec,
+  keepAudio
+) {
+  const safeStart = Math.max(0, Number(startSec) || 0);
+  const safeDuration = Math.min(5, Math.max(1, Number(durationSec) || 5));
+
+  // Salto rápido por keyframe + corte fino con precisión de fotograma
+  const fastSeek = Math.max(0, safeStart - 2);
+  const fineSeek = safeStart - fastSeek;
+
+  const args = ['-y'];
+  if (fastSeek > 0) {
+    args.push('-ss', fastSeek.toFixed(2));
+  }
+  args.push('-i', inputPath);
+  if (fineSeek > 0) {
+    args.push('-ss', fineSeek.toFixed(2));
+  }
+
+  args.push(
+    '-t',
+    safeDuration.toFixed(2),
+    '-vf',
+    'scale=512:512:force_original_aspect_ratio=increase,crop=512:512,fps=15',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'ultrafast',
+    '-crf',
+    '23',
+    '-pix_fmt',
+    'yuv420p'
+  );
+
+  if (keepAudio) {
+    args.push('-c:a', 'aac', '-b:a', '96k', '-ar', '48000', '-ac', '1');
+  } else {
+    args.push('-an');
+  }
+
+  args.push(outputPath);
+
+  await runFFmpeg(args);
+
+  if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size === 0) {
+    throw new Error('No se pudo recortar el fragmento de video seleccionado.');
+  }
+
+  return outputPath;
+}
+
+async function trimAudioClip(inputPath, outputPath, startSec, durationSec) {
+  const safeStart = Math.max(0, Number(startSec) || 0);
+  const safeDuration = Math.min(10, Math.max(1, Number(durationSec) || 5));
+
+  await runFFmpeg([
+    '-y',
+    '-ss',
+    safeStart.toFixed(2),
+    '-i',
+    inputPath,
+    '-t',
+    safeDuration.toFixed(2),
+    '-vn',
+    '-c:a',
+    'libopus',
+    '-b:a',
+    '64k',
+    '-ar',
+    '48000',
+    '-ac',
+    '1',
+    outputPath
+  ]);
+
+  if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size === 0) {
+    throw new Error('No se pudo recortar el fragmento de audio seleccionado.');
+  }
+
+  return outputPath;
+}
+
 // =====================================================
 // CONEXIÓN WHATSAPP
 // =====================================================
 
 function destroySocket() {
   if (!sock) return;
-
-  try {
-    sock.ev.removeAllListeners();
-  } catch (_) {}
-
-  try {
-    sock.ws?.close();
-  } catch (_) {}
-
-  try {
-    sock.end(undefined);
-  } catch (_) {}
-
+  try { sock.ev.removeAllListeners(); } catch (_) {}
+  try { sock.ws?.close(); } catch (_) {}
+  try { sock.end(undefined); } catch (_) {}
   sock = null;
   botConnected = false;
 }
@@ -202,7 +296,6 @@ async function getBaileys() {
   if (!baileysMod) {
     baileysMod = await import('@whiskeysockets/baileys');
   }
-
   return baileysMod;
 }
 
@@ -210,21 +303,17 @@ async function getCollection() {
   if (!MONGODB_URI) {
     throw new Error('Falta configurar MONGODB_URI.');
   }
-
   if (!mongoClient) {
-    mongoClient = new MongoClient(
-      MONGODB_URI,
-      { serverSelectionTimeoutMS: 15000 }
-    );
-
+    mongoClient = new MongoClient(MONGODB_URI, {
+      serverSelectionTimeoutMS: 15000
+    });
     await mongoClient.connect();
   }
-
   return mongoClient.db('stickerbot').collection('auth_state');
 }
 
 // =====================================================
-// VALIDACIÓN DE URL
+// VALIDACIÓN Y DESCARGA DE URL
 // =====================================================
 
 function isPrivateAddress(address) {
@@ -232,7 +321,6 @@ function isPrivateAddress(address) {
 
   if (version === 4) {
     const p = address.split('.').map(Number);
-
     return (
       p[0] === 0 ||
       p[0] === 10 ||
@@ -247,7 +335,6 @@ function isPrivateAddress(address) {
 
   if (version === 6) {
     const a = address.toLowerCase();
-
     return (
       a === '::' ||
       a === '::1' ||
@@ -265,23 +352,17 @@ function isPrivateAddress(address) {
 
 async function validateVideoUrl(value) {
   let u;
-
   try {
     u = new URL(value);
   } catch (_) {
     throw new Error('La URL del video no es válida.');
   }
 
-  if (
-    !['http:', 'https:'].includes(u.protocol) ||
-    u.username ||
-    u.password
-  ) {
+  if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) {
     throw new Error('La URL indicada no está permitida.');
   }
 
   const host = u.hostname.toLowerCase();
-
   if (
     host === 'localhost' ||
     host.endsWith('.localhost') ||
@@ -296,11 +377,7 @@ async function validateVideoUrl(value) {
     }
   } else {
     const records = await dns.lookup(host, { all: true }).catch(() => []);
-
-    if (
-      !records.length ||
-      records.some(x => isPrivateAddress(x.address))
-    ) {
+    if (!records.length || records.some(x => isPrivateAddress(x.address))) {
       throw new Error('No se pudo validar el dominio de la URL.');
     }
   }
@@ -318,9 +395,9 @@ async function downloadVideoFromUrl(url, destination) {
       '--no-warnings',
       '--no-progress',
       '--max-filesize',
-      '20M',
+      '80M',
       '-f',
-      'best[ext=mp4]/best',
+      'bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/best[ext=mp4]/best',
       '--merge-output-format',
       'mp4',
       '-o',
@@ -330,16 +407,13 @@ async function downloadVideoFromUrl(url, destination) {
     180000
   );
 
-  if (
-    !fs.existsSync(destination) ||
-    fs.statSync(destination).size === 0
-  ) {
+  if (!fs.existsSync(destination) || fs.statSync(destination).size === 0) {
     throw new Error('No se pudo descargar el video de esa URL.');
   }
 
-  if (fs.statSync(destination).size > 20 * 1024 * 1024) {
+  if (fs.statSync(destination).size > 80 * 1024 * 1024) {
     cleanupFiles([destination]);
-    throw new Error('El video supera el límite de 20 MB.');
+    throw new Error('El video supera el límite de 80 MB.');
   }
 
   return destination;
@@ -362,33 +436,21 @@ async function resolveChannelJid() {
     return (resolvedChannelJid = RAW_CHANNEL);
   }
 
-  const match = RAW_CHANNEL.match(
-    /whatsapp\.com\/channel\/([A-Za-z0-9_-]+)/i
-  );
-
+  const match = RAW_CHANNEL.match(/whatsapp\.com\/channel\/([A-Za-z0-9_-]+)/i);
   const inviteCode = match ? match[1] : RAW_CHANNEL;
 
   if (typeof sock?.newsletterMetadata !== 'function') {
-    throw new Error(
-      'WhatsApp todavía no permite consultar el canal.'
-    );
+    throw new Error('WhatsApp todavía no permite consultar el canal.');
   }
 
-  const metadata = await sock.newsletterMetadata(
-    'invite',
-    inviteCode
-  );
+  const metadata = await sock.newsletterMetadata('invite', inviteCode);
 
   if (!metadata?.id) {
-    throw new Error(
-      'No se pudo identificar el canal. Revisa CHANNEL_URL.'
-    );
+    throw new Error('No se pudo identificar el canal. Revisa CHANNEL_URL.');
   }
 
   resolvedChannelJid = metadata.id;
-
   console.log('Canal identificado:', resolvedChannelJid);
-
   return resolvedChannelJid;
 }
 
@@ -406,20 +468,13 @@ async function useMongoAuthState(
   const writeData = async (data, id) =>
     collection.updateOne(
       { _id: id },
-      {
-        $set: {
-          data: JSON.stringify(data, BufferJSON.replacer)
-        }
-      },
+      { $set: { data: JSON.stringify(data, BufferJSON.replacer) } },
       { upsert: true }
     );
 
   const readData = async id => {
     const doc = await collection.findOne({ _id: id });
-
-    return doc
-      ? JSON.parse(doc.data, BufferJSON.reviver)
-      : null;
+    return doc ? JSON.parse(doc.data, BufferJSON.reviver) : null;
   };
 
   let creds = forceClean ? null : await readData('creds');
@@ -428,58 +483,36 @@ async function useMongoAuthState(
     if (forceClean) {
       await collection.deleteMany({});
     }
-
     creds = initAuthCreds();
   }
 
   return {
     state: {
       creds,
-
       keys: {
         get: async (type, ids) => {
           const result = {};
-
           if (!ids?.length) return result;
-
           const keys = ids.map(id => `${type}-${id}`);
-
-          const docs = await collection
-            .find({ _id: { $in: keys } })
-            .toArray();
-
-          const map = new Map(
-            docs.map(d => [d._id, d.data])
-          );
+          const docs = await collection.find({ _id: { $in: keys } }).toArray();
+          const map = new Map(docs.map(d => [d._id, d.data]));
 
           for (const id of ids) {
             const raw = map.get(`${type}-${id}`);
-
-            let value = raw
-              ? JSON.parse(raw, BufferJSON.reviver)
-              : null;
-
-            if (
-              type === 'app-state-sync-key' &&
-              value
-            ) {
+            let value = raw ? JSON.parse(raw, BufferJSON.reviver) : null;
+            if (type === 'app-state-sync-key' && value) {
               value = proto.Message.AppStateSyncKeyData.fromObject(value);
             }
-
             result[id] = value;
           }
-
           return result;
         },
-
         set: async data => {
           const ops = [];
-
           for (const category in data) {
             for (const id in data[category]) {
               const value = data[category][id];
               const key = `${category}-${id}`;
-
               if (value) {
                 ops.push({
                   updateOne: {
@@ -493,25 +526,16 @@ async function useMongoAuthState(
                   }
                 });
               } else {
-                ops.push({
-                  deleteOne: {
-                    filter: { _id: key }
-                  }
-                });
+                ops.push({ deleteOne: { filter: { _id: key } } });
               }
             }
           }
-
           if (ops.length) {
-            await collection.bulkWrite(
-              ops,
-              { ordered: false }
-            );
+            await collection.bulkWrite(ops, { ordered: false });
           }
         }
       }
     },
-
     saveCreds: () => writeData(creds, 'creds')
   };
 }
@@ -526,24 +550,15 @@ async function publishToChannel(
   audioFile,
   options = {}
 ) {
-  return sendNativeSoundSticker(
-    channelJid,
-    visualFile,
-    audioFile,
-    options
-  );
+  return sendNativeSoundSticker(channelJid, visualFile, audioFile, options);
 }
 
 // =====================================================
 // INICIAR BOT
 // =====================================================
 
-async function startWhatsAppBot(
-  usePairingCode = false,
-  forceClean = false
-) {
+async function startWhatsAppBot(usePairingCode = false, forceClean = false) {
   if (isStarting) return;
-
   isStarting = true;
 
   if (retryTimer) {
@@ -561,12 +576,8 @@ async function startWhatsAppBot(
     }
 
     const baileys = await getBaileys();
-
     const makeWASocket =
-      baileys.makeWASocket ||
-      baileys.default?.default ||
-      baileys.default;
-
+      baileys.makeWASocket || baileys.default?.default || baileys.default;
     const {
       initAuthCreds,
       BufferJSON,
@@ -584,7 +595,6 @@ async function startWhatsAppBot(
     destroySocket();
 
     const collection = await getCollection();
-
     const { state, saveCreds } = await useMongoAuthState(
       collection,
       initAuthCreds,
@@ -614,64 +624,30 @@ async function startWhatsAppBot(
     sock.ev.on('creds.update', () => {
       savePromise = savePromise
         .then(() => saveCreds())
-        .catch(e =>
-          console.error(
-            'Error guardando credenciales:',
-            e.message
-          )
-        );
+        .catch(e => console.error('Error guardando credenciales:', e.message));
     });
 
     sock.ev.on('connection.update', async update => {
       if (thisRun !== runId) return;
-
-      const {
-        connection,
-        lastDisconnect,
-        qr
-      } = update;
+      const { connection, lastDisconnect, qr } = update;
 
       if (qr) {
         try {
-          lastQrDataUrl = await QRCode.toDataURL(
-            qr,
-            { width: 280, margin: 2 }
-          );
-
+          lastQrDataUrl = await QRCode.toDataURL(qr, { width: 280, margin: 2 });
           statusMessage = 'Escanea el código QR con WhatsApp.';
         } catch (e) {
-          console.error(
-            'Error generando QR:',
-            e.message
-          );
+          console.error('Error generando QR:', e.message);
         }
 
-        if (
-          usePairingCode &&
-          !pairingRequested &&
-          BOT_PHONE
-        ) {
+        if (usePairingCode && !pairingRequested && BOT_PHONE) {
           pairingRequested = true;
-
           try {
-            const code = await sock.requestPairingCode(
-              BOT_PHONE
-            );
-
-            lastPairingCode =
-              code?.match(/.{1,4}/g)?.join('-') || code;
-
-            console.log(
-              'Código de vinculación:',
-              lastPairingCode
-            );
+            const code = await sock.requestPairingCode(BOT_PHONE);
+            lastPairingCode = code?.match(/.{1,4}/g)?.join('-') || code;
+            console.log('Código de vinculación:', lastPairingCode);
           } catch (e) {
             pairingRequested = false;
-
-            console.error(
-              'Error solicitando código:',
-              e.message
-            );
+            console.error('Error solicitando código:', e.message);
           }
         }
       }
@@ -684,7 +660,6 @@ async function startWhatsAppBot(
 
         await savePromise;
         await saveCreds();
-
         console.log('BOT CONECTADO A WHATSAPP');
 
         resolveChannelJid().catch(e =>
@@ -692,15 +667,10 @@ async function startWhatsAppBot(
         );
       } else if (connection === 'close') {
         botConnected = false;
-
         await savePromise;
 
-        const statusCode =
-          lastDisconnect?.error?.output?.statusCode;
-
-        const reason =
-          lastDisconnect?.error?.message || '';
-
+        const statusCode = lastDisconnect?.error?.output?.statusCode;
+        const reason = lastDisconnect?.error?.message || '';
         const loggedOut =
           statusCode === DisconnectReason.loggedOut ||
           statusCode === 401 ||
@@ -708,19 +678,13 @@ async function startWhatsAppBot(
 
         if (loggedOut) {
           await collection.deleteMany({});
-
           lastQrDataUrl = null;
           lastPairingCode = null;
-
-          statusMessage =
-            'Sesión cerrada. Se necesita vincular nuevamente.';
+          statusMessage = 'Sesión cerrada. Se necesita vincular nuevamente.';
 
           retryTimer = setTimeout(() => {
-            if (thisRun === runId) {
-              startWhatsAppBot(false, true);
-            }
+            if (thisRun === runId) startWhatsAppBot(false, true);
           }, 3000);
-
           return;
         }
 
@@ -729,45 +693,28 @@ async function startWhatsAppBot(
           statusCode === DisconnectReason.restartRequired
         ) {
           await saveCreds();
-
-          statusMessage =
-            'Vinculación aceptada. Reconectando...';
+          statusMessage = 'Vinculación aceptada. Reconectando...';
 
           retryTimer = setTimeout(() => {
-            if (thisRun === runId) {
-              startWhatsAppBot(false, false);
-            }
+            if (thisRun === runId) startWhatsAppBot(false, false);
           }, 1500);
-
           return;
         }
 
-        const hasSession = Boolean(
-          state.creds.registered || state.creds.me
-        );
-
-        statusMessage =
-          `Conexión interrumpida (${statusCode || reason || 'red'}). Reconectando...`;
+        const hasSession = Boolean(state.creds.registered || state.creds.me);
+        statusMessage = `Conexión interrumpida (${statusCode || reason || 'red'}). Reconectando...`;
 
         retryTimer = setTimeout(() => {
-          if (thisRun === runId) {
-            startWhatsAppBot(false, !hasSession);
-          }
+          if (thisRun === runId) startWhatsAppBot(false, !hasSession);
         }, 4000);
       }
     });
   } catch (error) {
     statusMessage = 'Error de conexión: ' + error.message;
-
-    console.error(
-      'Error iniciando WhatsApp:',
-      error.stack || error.message
-    );
+    console.error('Error iniciando WhatsApp:', error.stack || error.message);
 
     retryTimer = setTimeout(() => {
-      if (thisRun === runId) {
-        startWhatsAppBot(false, false);
-      }
+      if (thisRun === runId) startWhatsAppBot(false, false);
     }, 5000);
   } finally {
     isStarting = false;
@@ -783,13 +730,86 @@ app.get('/health', (req, res) => {
     ok: true,
     botConnected,
     channelConfigured: Boolean(RAW_CHANNEL),
-    channelUrl: RAW_CHANNEL.startsWith('http')
-      ? RAW_CHANNEL
-      : '',
+    channelUrl: RAW_CHANNEL.startsWith('http') ? RAW_CHANNEL : '',
     qrDataUrl: lastQrDataUrl,
     pairingCode: lastPairingCode,
     statusMessage
   });
+});
+
+// =====================================================
+// PREVISUALIZAR VIDEO DESDE URL ANTES DE RECORTAR
+// =====================================================
+
+app.post('/api/preview-url', async (req, res) => {
+  const url = String(req.body?.url || '').trim();
+  if (!url) {
+    return res.status(400).json({ error: 'Pega una URL de video válida.' });
+  }
+
+  const previewId = crypto.randomBytes(6).toString('hex');
+  const destPath = path.join(TMP_DIR, `prev_${previewId}.mp4`);
+
+  try {
+    await downloadVideoFromUrl(url, destPath);
+    previewCache.set(previewId, {
+      filePath: destPath,
+      expiresAt: Date.now() + 20 * 60 * 1000
+    });
+
+    return res.json({
+      ok: true,
+      previewId,
+      previewUrl: `/api/preview/${previewId}`
+    });
+  } catch (error) {
+    cleanupFiles([destPath]);
+    return res.status(400).json({
+      error: error.message || 'No se pudo cargar el video de esa URL.'
+    });
+  }
+});
+
+app.get('/api/preview/:previewId', (req, res) => {
+  const previewId = String(req.params.previewId || '');
+  if (!/^[a-f0-9]{12}$/.test(previewId)) {
+    return res.status(400).end();
+  }
+
+  const entry = previewCache.get(previewId);
+  if (!entry || !fs.existsSync(entry.filePath)) {
+    return res.status(404).end();
+  }
+
+  const stat = fs.statSync(entry.filePath);
+  const fileSize = stat.size;
+  const range = req.headers.range;
+
+  if (range) {
+    const parts = range.replace(/bytes=/, '').split('-');
+    const start = parseInt(parts[0], 10);
+    const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+
+    if (isNaN(start) || start >= fileSize || end >= fileSize) {
+      return res.status(416).end();
+    }
+
+    const chunksize = end - start + 1;
+    res.writeHead(206, {
+      'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': chunksize,
+      'Content-Type': 'video/mp4'
+    });
+    fs.createReadStream(entry.filePath, { start, end }).pipe(res);
+  } else {
+    res.writeHead(200, {
+      'Content-Length': fileSize,
+      'Accept-Ranges': 'bytes',
+      'Content-Type': 'video/mp4'
+    });
+    fs.createReadStream(entry.filePath).pipe(res);
+  }
 });
 
 // =====================================================
@@ -798,24 +818,13 @@ app.get('/health', (req, res) => {
 
 app.post('/api/request-code', (req, res) => {
   if (botConnected) {
-    return res.json({
-      ok: true,
-      alreadyConnected: true
-    });
+    return res.json({ ok: true, alreadyConnected: true });
   }
-
   if (!BOT_PHONE) {
-    return res.status(400).json({
-      error: 'Falta configurar PHONE_NUMBER.'
-    });
+    return res.status(400).json({ error: 'Falta configurar PHONE_NUMBER.' });
   }
-
   lastPairingCode = null;
-
-  startWhatsAppBot(true, true).catch(e =>
-    console.error(e)
-  );
-
+  startWhatsAppBot(true, true).catch(e => console.error(e));
   return res.json({ ok: true });
 });
 
@@ -832,149 +841,63 @@ app.get('/vincular', (req, res) => {
 <title>Vincular WhatsApp</title>
 <style>
 *{box-sizing:border-box}
-body{
-font-family:Arial,sans-serif;
-background:#0f172a;
-color:#f8fafc;
-display:flex;
-justify-content:center;
-align-items:center;
-min-height:100vh;
-margin:0;
-padding:20px
-}
-.box{
-background:#1e293b;
-padding:28px;
-border-radius:16px;
-max-width:430px;
-width:100%;
-text-align:center
-}
-.qr-wrap{
-background:white;
-padding:14px;
-border-radius:14px;
-display:flex;
-justify-content:center;
-align-items:center;
-margin:16px auto;
-width:270px;
-height:270px;
-color:#0f172a
-}
-#qrImg{
-width:242px;
-height:242px;
-display:none
-}
-button{
-background:#334155;
-color:white;
-border:0;
-padding:12px 18px;
-border-radius:10px;
-cursor:pointer
-}
-.code{
-font-size:1.5rem;
-font-weight:bold;
-letter-spacing:3px;
-color:#4ade80;
-margin-top:12px
-}
-.ok{
-background:#16a34a;
-padding:16px;
-border-radius:12px
-}
-a.go{
-display:inline-block;
-margin-top:16px;
-background:#22c55e;
-color:#052e16;
-padding:12px 20px;
-border-radius:10px;
-text-decoration:none;
-font-weight:bold
-}
+body{font-family:Arial,sans-serif;background:#0f172a;color:#f8fafc;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0;padding:20px}
+.box{background:#1e293b;padding:28px;border-radius:16px;max-width:430px;width:100%;text-align:center}
+.qr-wrap{background:white;padding:14px;border-radius:14px;display:flex;justify-content:center;align-items:center;margin:16px auto;width:270px;height:270px;color:#0f172a}
+#qrImg{width:242px;height:242px;display:none}
+button{background:#334155;color:white;border:0;padding:12px 18px;border-radius:10px;cursor:pointer}
+.code{font-size:1.5rem;font-weight:bold;letter-spacing:3px;color:#4ade80;margin-top:12px}
+.ok{background:#16a34a;padding:16px;border-radius:12px}
+a.go{display:inline-block;margin-top:16px;background:#22c55e;color:#052e16;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:bold}
 </style>
 </head>
 <body>
 <div class="box">
 <h2>Vincular WhatsApp del Bot</h2>
-
 <div id="pairArea">
-<p>
-Abre WhatsApp → Dispositivos vinculados →
-Vincular un dispositivo y escanea este QR.
-</p>
-
+<p>Abre WhatsApp → Dispositivos vinculados → Vincular un dispositivo y escanea este QR.</p>
 <div class="qr-wrap">
 <span id="qrLoading">Generando QR...</span>
 <img id="qrImg" alt="Código QR">
 </div>
-
 <p id="statusBox">Cargando...</p>
-
-<button onclick="pedirCodigo()">
-Pedir código de vinculación
-</button>
-
+<button onclick="pedirCodigo()">Pedir código de vinculación</button>
 <div id="codeBox" class="code"></div>
 </div>
-
 <div id="doneArea" style="display:none">
 <div class="ok">BOT CONECTADO EXITOSAMENTE</div>
 <a href="/" class="go">Ir a publicar stickers</a>
 </div>
 </div>
-
 <script>
 async function pedirCodigo(){
   const b=document.getElementById('codeBox');
   b.textContent='Solicitando código...';
-
   try{
     const r=await fetch('/api/request-code',{method:'POST'});
     const d=await r.json();
-
-    if(!r.ok){
-      b.textContent=d.error||'No se pudo solicitar el código';
-    }
-  }catch(e){
-    b.textContent='Error de conexión';
-  }
+    if(!r.ok){b.textContent=d.error||'No se pudo solicitar el código';}
+  }catch(e){b.textContent='Error de conexión';}
 }
-
 async function check(){
   try{
     const r=await fetch('/health',{cache:'no-store'});
     const d=await r.json();
-
     if(d.botConnected){
       document.getElementById('pairArea').style.display='none';
       document.getElementById('doneArea').style.display='block';
       return;
     }
-
-    document.getElementById('statusBox').textContent=
-      d.statusMessage||'Esperando conexión...';
-
+    document.getElementById('statusBox').textContent=d.statusMessage||'Esperando conexión...';
     if(d.qrDataUrl){
       document.getElementById('qrLoading').style.display='none';
-
       const img=document.getElementById('qrImg');
       img.src=d.qrDataUrl;
       img.style.display='block';
     }
-
-    if(d.pairingCode){
-      document.getElementById('codeBox').textContent=d.pairingCode;
-    }
+    if(d.pairingCode){document.getElementById('codeBox').textContent=d.pairingCode;}
   }catch(e){}
 }
-
 check();
 setInterval(check,2000);
 </script>
@@ -999,17 +922,17 @@ app.post(
     const audioFile = req.files?.audio?.[0] || null;
 
     const id = crypto.randomBytes(6).toString('hex');
-
-    const downloadedVideo = path.join(
-      TMP_DIR,
-      `${id}_download.mp4`
-    );
+    const downloadedVideo = path.join(TMP_DIR, `${id}_download.mp4`);
+    const trimmedVideo = path.join(TMP_DIR, `${id}_trimmed.mp4`);
+    const trimmedAudio = path.join(TMP_DIR, `${id}_trimmed.ogg`);
 
     const temporaryFiles = [
       videoFile?.path,
       imageFile?.path,
       audioFile?.path,
-      downloadedVideo
+      downloadedVideo,
+      trimmedVideo,
+      trimmedAudio
     ];
 
     try {
@@ -1020,16 +943,20 @@ app.post(
         });
       }
 
-      const hasUrl = Boolean(
-        String(req.body.url || '').trim()
-      );
+      const previewId = String(req.body.previewId || '').trim();
+      const rawUrl = String(req.body.url || '').trim();
+      const hasUrl = Boolean(rawUrl);
+      const hasPreview = /^[a-f0-9]{12}$/.test(previewId);
+
+      const startSec = Math.max(0, Number(req.body.startSec) || 0);
+      const requestedDuration = Number(req.body.durationSec) || 5;
 
       const uploadedCount =
         Number(Boolean(videoFile)) +
         Number(Boolean(imageFile)) +
         Number(Boolean(audioFile));
 
-      if (hasUrl && uploadedCount > 0) {
+      if ((hasUrl || hasPreview) && uploadedCount > 0) {
         return res.status(400).json({
           error:
             'Usa una URL de video o archivos subidos, pero no mezcles ambas opciones.'
@@ -1038,8 +965,7 @@ app.post(
 
       if (videoFile && imageFile) {
         return res.status(400).json({
-          error:
-            'Sube un video o una imagen, no ambos al mismo tiempo.'
+          error: 'Sube un video o una imagen, no ambos al mismo tiempo.'
         });
       }
 
@@ -1057,7 +983,7 @@ app.post(
         });
       }
 
-      if (!videoFile && !imageFile && !hasUrl) {
+      if (!videoFile && !imageFile && !hasUrl && !hasPreview) {
         return res.status(400).json({
           error:
             'Sube un video con sonido, una imagen junto con un audio, o pega una URL de video.'
@@ -1065,92 +991,95 @@ app.post(
       }
 
       let visualFile = null;
-      let audioSource = audioFile?.path || null;
+      let audioSource = null;
       let useVideoAudio = false;
+      let finalDuration = 5;
 
       if (imageFile) {
-        const ext = path.extname(
-          imageFile.originalname || ''
-        ).toLowerCase();
-
-        if (
-          !['.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(ext)
-        ) {
-          throw new Error(
-            'La imagen debe ser JPG, JPEG, PNG, WEBP o GIF.'
-          );
+        const ext = path.extname(imageFile.originalname || '').toLowerCase();
+        if (!['.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(ext)) {
+          throw new Error('La imagen debe ser JPG, JPEG, PNG, WEBP o GIF.');
         }
 
         visualFile = imageFile.path;
-      } else if (videoFile) {
-        const ext = path.extname(
-          videoFile.originalname || ''
-        ).toLowerCase();
+        finalDuration = Math.min(10, Math.max(1, requestedDuration));
 
-        if (
-          ![
-            '.mp4',
-            '.mov',
-            '.webm',
-            '.mkv',
-            '.avi',
-            '.3gp',
-            '.m4v'
-          ].includes(ext)
-        ) {
-          throw new Error(
-            'El video debe ser MP4, MOV, WEBM, MKV, AVI, 3GP o M4V.'
+        const audioStartSec = Math.max(0, Number(req.body.audioStartSec) || 0);
+        audioSource = await trimAudioClip(
+          audioFile.path,
+          trimmedAudio,
+          audioStartSec,
+          finalDuration
+        );
+      } else {
+        // Origen de video: galería, preview cacheada o descarga directa desde URL
+        let rawVideoPath = null;
+
+        if (videoFile) {
+          const ext = path.extname(videoFile.originalname || '').toLowerCase();
+          if (
+            ![
+              '.mp4',
+              '.mov',
+              '.webm',
+              '.mkv',
+              '.avi',
+              '.3gp',
+              '.m4v'
+            ].includes(ext)
+          ) {
+            throw new Error(
+              'El video debe ser MP4, MOV, WEBM, MKV, AVI, 3GP o M4V.'
+            );
+          }
+          rawVideoPath = path.join(TMP_DIR, `${id}${ext}`);
+          fs.renameSync(videoFile.path, rawVideoPath);
+          temporaryFiles.push(rawVideoPath);
+        } else if (hasPreview) {
+          const entry = previewCache.get(previewId);
+          if (!entry || !fs.existsSync(entry.filePath)) {
+            throw new Error(
+              'La vista previa del video caducó. Vuelve a cargar la URL.'
+            );
+          }
+          rawVideoPath = entry.filePath;
+        } else if (hasUrl) {
+          rawVideoPath = await downloadVideoFromUrl(rawUrl, downloadedVideo);
+        }
+
+        finalDuration = Math.min(5, Math.max(1, requestedDuration));
+        useVideoAudio = !audioFile;
+
+        // Recorta la escena exacta elegida por el usuario (startSec -> startSec + finalDuration)
+        visualFile = await trimVideoClip(
+          rawVideoPath,
+          trimmedVideo,
+          startSec,
+          finalDuration,
+          useVideoAudio
+        );
+
+        if (audioFile) {
+          const audioStartSec = Math.max(
+            0,
+            Number(req.body.audioStartSec) || 0
+          );
+          audioSource = await trimAudioClip(
+            audioFile.path,
+            trimmedAudio,
+            audioStartSec,
+            finalDuration
           );
         }
-
-        visualFile = path.join(
-          TMP_DIR,
-          `${id}${ext}`
-        );
-
-        fs.renameSync(
-          videoFile.path,
-          visualFile
-        );
-
-        temporaryFiles.push(visualFile);
-
-        if (!audioSource) {
-          useVideoAudio = true;
-        }
-      } else if (hasUrl) {
-        visualFile = await downloadVideoFromUrl(
-          String(req.body.url).trim(),
-          downloadedVideo
-        );
-
-        useVideoAudio = true;
-      }
-
-      if (useVideoAudio && audioFile) {
-        useVideoAudio = false;
-      }
-
-      if (
-        audioSource &&
-        fs.statSync(audioSource).size > 25 * 1024 * 1024
-      ) {
-        throw new Error(
-          'El archivo de audio supera el límite de 25 MB.'
-        );
       }
 
       const channelJid = await resolveChannelJid();
 
-      // Video: hasta 5 segundos de sonido original.
-      // Imagen + audio: hasta 10 segundos.
       const publication = sendQueue.then(() =>
-        publishToChannel(
-          channelJid,
-          visualFile,
-          audioSource,
-          { useVideoAudio }
-        )
+        publishToChannel(channelJid, visualFile, audioSource, {
+          useVideoAudio,
+          durationSec: finalDuration
+        })
       );
 
       sendQueue = publication.catch(() => {});
@@ -1159,23 +1088,15 @@ app.post(
 
       return res.json({
         ok: true,
-        message:
-          'Sticker nativo con audio publicado en un solo mensaje del canal.',
+        message: `Sticker con audio (${result.audioSeconds || finalDuration}s) publicado en el canal.`,
         messageId: result.messageId,
         audioSeconds: result.audioSeconds,
-        channelUrl: RAW_CHANNEL.startsWith('http')
-          ? RAW_CHANNEL
-          : ''
+        channelUrl: RAW_CHANNEL.startsWith('http') ? RAW_CHANNEL : ''
       });
     } catch (error) {
-      console.error(
-        'ERROR PUBLICANDO:',
-        error.stack || error.message
-      );
-
+      console.error('ERROR PUBLICANDO:', error.stack || error.message);
       return res.status(500).json({
-        error:
-          error.message || 'No se pudo publicar el sticker con audio.'
+        error: error.message || 'No se pudo publicar el sticker con audio.'
       });
     } finally {
       cleanupFiles(temporaryFiles);
@@ -1189,16 +1110,13 @@ app.post(
 
 app.use((error, req, res, next) => {
   console.error('Error de petición:', error.message);
-
-  if (res.headersSent) {
-    return next(error);
-  }
+  if (res.headersSent) return next(error);
 
   if (error instanceof multer.MulterError) {
     return res.status(400).json({
       error:
         error.code === 'LIMIT_FILE_SIZE'
-          ? 'El archivo supera el límite de 20 MB.'
+          ? 'El archivo supera el límite de 100 MB.'
           : error.message
     });
   }
@@ -1214,11 +1132,7 @@ app.use((error, req, res, next) => {
 
 function shutdown(signal) {
   console.log(`Cerrando servidor (${signal})...`);
-
-  if (retryTimer) {
-    clearTimeout(retryTimer);
-  }
-
+  if (retryTimer) clearTimeout(retryTimer);
   destroySocket();
 
   const closeMongo = mongoClient
@@ -1234,15 +1148,10 @@ function shutdown(signal) {
   });
 }
 
-// =====================================================
-// INICIAR SERVIDOR: UN SOLO app.listen()
-// =====================================================
-
 httpServer = app.listen(PORT, '0.0.0.0');
 
 httpServer.on('listening', () => {
   console.log(`Servidor activo en puerto ${PORT}`);
-
   startWhatsAppBot(false, false).catch(error =>
     console.error('Error iniciando bot:', error)
   );
@@ -1250,13 +1159,10 @@ httpServer.on('listening', () => {
 
 httpServer.on('error', error => {
   if (error.code === 'EADDRINUSE') {
-    console.error(
-      `El puerto ${PORT} ya está ocupado. Detén la instancia anterior; no inicies dos servidores en el mismo puerto.`
-    );
+    console.error(`El puerto ${PORT} ya está ocupado.`);
   } else {
     console.error('Error del servidor:', error);
   }
-
   process.exit(1);
 });
 
