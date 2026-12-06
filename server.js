@@ -147,29 +147,35 @@ async function useMongoAuthState(collection, initAuthCreds, BufferJSON, proto, f
 }
 
 async function sendAudioSticker(jid, webpBuffer, oggBuffer) {
-  const sentSticker = await sock.sendMessage(jid, {
-    sticker: webpBuffer
-  });
+  const { prepareWAMessageMedia, generateWAMessageFromContent } = await getBaileys();
 
-  await new Promise((r) => setTimeout(r, 600));
+  const stickerMedia = await prepareWAMessageMedia(
+    { sticker: webpBuffer },
+    { upload: sock.waUploadToServer }
+  );
+  stickerMedia.stickerMessage.isAnimated = true;
 
-  try {
-    await sock.sendMessage(
-      jid,
-      {
-        audio: oggBuffer,
-        mimetype: 'audio/ogg; codecs=opus',
-        ptt: true
-      },
-      sentSticker ? { quoted: sentSticker } : undefined
-    );
-  } catch (_) {
-    await sock.sendMessage(jid, {
-      audio: oggBuffer,
-      mimetype: 'audio/ogg; codecs=opus',
-      ptt: true
-    });
-  }
+  const audioMedia = await prepareWAMessageMedia(
+    { audio: oggBuffer, mimetype: 'audio/ogg; codecs=opus', ptt: true },
+    { upload: sock.waUploadToServer }
+  );
+
+  const botJid = (sock.user?.id || '').replace(/:\d+@/, '@');
+  audioMedia.audioMessage.contextInfo = {
+    stanzaId: crypto.randomBytes(8).toString('hex').toUpperCase(),
+    participant: botJid,
+    quotedMessage: {
+      stickerMessage: stickerMedia.stickerMessage
+    }
+  };
+
+  const msg = generateWAMessageFromContent(
+    jid,
+    { audioMessage: audioMedia.audioMessage },
+    { userJid: sock.user.id }
+  );
+
+  await sock.relayMessage(jid, msg.message, { messageId: msg.key.id });
 }
 
 async function startWhatsAppBot(usePairingCode = false, forceClean = false) {
@@ -436,7 +442,7 @@ app.post(
           '-t', '5',
           '-vf', 'fps=15,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000',
           '-loop', '0', '-an', '-vsync', '0',
-          '-compression_level', '4', '-q:v', '65',
+          '-compression_level', '4', '-q:v', '60',
           outWebp
         ]);
         await runFFmpeg([
