@@ -57,16 +57,28 @@ setInterval(() => {
 }, 5 * 60 * 1000);
 
 // =====================================================
-// METADATOS EXIF PARA STICKER DE WHATSAPP
+// METADATOS EXIF NATIVOS PARA STICKER CON SONIDO (0x5741)
 // =====================================================
 
-function addStickerExif(webpBuffer, packName, publisher, emojis = ['🔊']) {
-  const json = JSON.stringify({
+function addStickerExif(
+  webpBuffer,
+  packName,
+  publisher,
+  emojis = ['🔊'],
+  soundSha256 = null
+) {
+  const payloadObj = {
     'sticker-pack-id': crypto.randomBytes(16).toString('hex'),
     'sticker-pack-name': packName,
     'sticker-pack-publisher': publisher,
     emojis
-  });
+  };
+
+  if (soundSha256) {
+    payloadObj['sound-sha256'] = soundSha256;
+  }
+
+  const json = JSON.stringify(payloadObj);
 
   const exifAttr = Buffer.from([
     0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00,
@@ -136,7 +148,13 @@ function cleanupFiles(files) {
   }
 }
 
-async function createAnimatedStickerFromVideo(inputPath, outputWebp, startSec, durationSec) {
+async function createAnimatedStickerFromVideo(
+  inputPath,
+  outputWebp,
+  startSec,
+  durationSec,
+  soundSha256
+) {
   const safeStart = Math.max(0, Number(startSec) || 0);
   const safeDuration = Math.min(5, Math.max(1, Number(durationSec) || 5));
 
@@ -168,7 +186,7 @@ async function createAnimatedStickerFromVideo(inputPath, outputWebp, startSec, d
     throw new Error('No se pudo generar el sticker animado desde el video.');
   }
 
-  // WhatsApp exige que los stickers animados pesen menos de 500 KB
+  // Límite estricto de WhatsApp para stickers animados: 500 KB
   if (fs.statSync(outputWebp).size > 480 * 1024) {
     await runFFmpeg(buildArgs(6, 30));
   }
@@ -177,10 +195,16 @@ async function createAnimatedStickerFromVideo(inputPath, outputWebp, startSec, d
   }
 
   const rawWebp = fs.readFileSync(outputWebp);
-  return addStickerExif(rawWebp, 'STICKER AUDIOS 26', 'STICKER AUDIOS 26', ['🔊']);
+  return addStickerExif(
+    rawWebp,
+    'STICKER AUDIOS 26',
+    'STICKER AUDIOS 26',
+    ['🔊'],
+    soundSha256
+  );
 }
 
-async function createStaticStickerFromImage(inputPath, outputWebp) {
+async function createStaticStickerFromImage(inputPath, outputWebp, soundSha256) {
   await runFFmpeg([
     '-y',
     '-threads', '1',
@@ -198,7 +222,13 @@ async function createStaticStickerFromImage(inputPath, outputWebp) {
   }
 
   const rawWebp = fs.readFileSync(outputWebp);
-  return addStickerExif(rawWebp, 'STICKER AUDIOS 26', 'STICKER AUDIOS 26', ['🔊']);
+  return addStickerExif(
+    rawWebp,
+    'STICKER AUDIOS 26',
+    'STICKER AUDIOS 26',
+    ['🔊'],
+    soundSha256
+  );
 }
 
 async function extractAudioClipOgg(inputPath, outputOgg, startSec, durationSec) {
@@ -213,6 +243,7 @@ async function extractAudioClipOgg(inputPath, outputOgg, startSec, durationSec) 
     '-i', inputPath,
     '-t', safeDuration.toFixed(2),
     '-vn',
+    '-map', '0:a:0',
     '-c:a', 'libopus',
     '-b:a', '48k',
     '-ar', '48000',
@@ -230,10 +261,75 @@ async function extractAudioClipOgg(inputPath, outputOgg, startSec, durationSec) 
 }
 
 // =====================================================
-// PUBLICACIÓN NATIVA DE STICKER + AUDIO EN CANAL (@newsletter)
+// CODIFICACIÓN PROTOBUF NATIVA: audioStickerMessage (CAMPO 134)
 // =====================================================
 
-function waitForNewsletterServerAck(messageId, timeoutMs = 15000, label = 'mensaje') {
+function encodeVarint(value) {
+  let v = BigInt(value);
+  const bytes = [];
+  while (v > 0x7fn) {
+    bytes.push(Number((v & 0x7fn) | 0x80n));
+    v >>= 7n;
+  }
+  bytes.push(Number(v & 0x7fn));
+  return Buffer.from(bytes);
+}
+
+function encodeLengthDelimitedField(fieldNumber, payloadBuf) {
+  const tag = encodeVarint((BigInt(fieldNumber) << 3n) | 2n);
+  const len = encodeVarint(payloadBuf.length);
+  return Buffer.concat([tag, len, payloadBuf]);
+}
+
+function encodeVarintField(fieldNumber, intValue) {
+  const tag = encodeVarint((BigInt(fieldNumber) << 3n) | 0n);
+  const val = encodeVarint(intValue);
+  return Buffer.concat([tag, val]);
+}
+
+function buildNativeSoundStickerWireBytes(
+  proto,
+  stickerMessageObj,
+  audioMessageObj,
+  includeTopLevelSticker = false
+) {
+  const baseStickerBytes = Buffer.from(
+    proto.StickerMessage.encode(stickerMessageObj).finish()
+  );
+  const audioBytes = Buffer.from(
+    proto.AudioMessage.encode(audioMessageObj).finish()
+  );
+
+  // Campos extendidos dentro de StickerMessage:
+  // 24 = premium (0), 25 = emojis ("🔊"), 26 = audioMessage
+  const extendedStickerBytes = Buffer.concat([
+    baseStickerBytes,
+    encodeVarintField(24, 0),
+    encodeLengthDelimitedField(25, Buffer.from('🔊', 'utf8')),
+    encodeLengthDelimitedField(26, audioBytes)
+  ]);
+
+  // Message { stickerMessage (26): StickerMessage }
+  const innerMessageBytes = encodeLengthDelimitedField(26, extendedStickerBytes);
+
+  // FutureProofMessage { message (1): Message }
+  const futureProofBytes = encodeLengthDelimitedField(1, innerMessageBytes);
+
+  // Message { audioStickerMessage (134): FutureProofMessage }
+  const field134Bytes = encodeLengthDelimitedField(134, futureProofBytes);
+
+  if (includeTopLevelSticker) {
+    return Buffer.concat([innerMessageBytes, field134Bytes]);
+  }
+
+  return field134Bytes;
+}
+
+// =====================================================
+// PUBLICACIÓN NATIVA DE STICKER CON SONIDO EN CANAL (@newsletter)
+// =====================================================
+
+function waitForNewsletterServerAck(messageId, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
     if (!sock?.ws || !messageId) {
       return resolve(null);
@@ -259,7 +355,7 @@ function waitForNewsletterServerAck(messageId, timeoutMs = 15000, label = 'mensa
       if (attrs.error) {
         return reject(
           new Error(
-            `WhatsApp rechazó el ${label} en el canal (código ${attrs.error}).`
+            `WhatsApp rechazó el sticker con sonido en el canal (código ${attrs.error}).`
           )
         );
       }
@@ -280,14 +376,9 @@ function getNewsletterUploader() {
     });
 }
 
-async function sendRawNewsletterMediaNode(channelJid, mediaType, messagePayload, label) {
-  const baileys = await getBaileys();
-  const proto = baileys.proto || baileys.default?.proto;
-
+async function sendRawNewsletterBytes(channelJid, mediaType, encodedBytes) {
   const msgId = '3EB0' + crypto.randomBytes(8).toString('hex').toUpperCase();
-  const encodedBytes = proto.Message.encode(messagePayload).finish();
-
-  const ackPromise = waitForNewsletterServerAck(msgId, 15000, label);
+  const ackPromise = waitForNewsletterServerAck(msgId, 15000);
 
   await sock.sendNode({
     tag: 'message',
@@ -311,7 +402,7 @@ async function sendRawNewsletterMediaNode(channelJid, mediaType, messagePayload,
   return { messageId: msgId, serverId };
 }
 
-async function publishStickerAndAudioToChannel(
+async function publishNativeSoundStickerToChannel(
   channelJid,
   webpBuffer,
   oggBuffer,
@@ -323,13 +414,14 @@ async function publishStickerAndAudioToChannel(
   }
 
   const baileys = await getBaileys();
+  const proto = baileys.proto || baileys.default?.proto;
   const prepMedia =
     baileys.prepareWAMessageMedia ||
     baileys.default?.prepareWAMessageMedia;
   const newsletterUpload = getNewsletterUploader();
   const silentLogger = pino({ level: 'silent' });
 
-  // 1. Subir Sticker WebP sin cifrado (jid: channelJid)
+  // 1. Subir Sticker WebP (con sound-sha256 en EXIF) sin cifrado
   const stickerPrep = await prepMedia(
     { sticker: webpBuffer },
     {
@@ -339,7 +431,21 @@ async function publishStickerAndAudioToChannel(
     }
   );
 
-  const stickerMessage = {
+  // 2. Subir Audio OGG/Opus sin cifrado (mimetype obligatorio: audio/ogg; codecs=opus)
+  const audioPrep = await prepMedia(
+    {
+      audio: oggBuffer,
+      mimetype: 'audio/ogg; codecs=opus',
+      ptt: false
+    },
+    {
+      jid: channelJid,
+      upload: newsletterUpload,
+      logger: silentLogger
+    }
+  );
+
+  const stickerMessageObj = {
     url: stickerPrep.stickerMessage.url,
     directPath: stickerPrep.stickerMessage.directPath,
     fileSha256: stickerPrep.stickerMessage.fileSha256,
@@ -350,70 +456,59 @@ async function publishStickerAndAudioToChannel(
     isAnimated: Boolean(isAnimated)
   };
 
-  let stickerRes;
+  const audioMessageObj = {
+    url: audioPrep.audioMessage.url,
+    directPath: audioPrep.audioMessage.directPath,
+    fileSha256: audioPrep.audioMessage.fileSha256,
+    fileLength: audioPrep.audioMessage.fileLength,
+    mimetype: 'audio/ogg; codecs=opus',
+    ptt: false,
+    seconds: Math.max(1, Math.round(Number(durationSec) || 5))
+  };
+
+  // 3. Enviar en una sola burbuja nativa audioStickerMessage (campo 134)
+  const wirePure134 = buildNativeSoundStickerWireBytes(
+    proto,
+    stickerMessageObj,
+    audioMessageObj,
+    false
+  );
+
+  let result;
   try {
-    stickerRes = await sendRawNewsletterMediaNode(
-      channelJid,
-      'sticker',
-      { stickerMessage },
-      'sticker'
-    );
-  } catch (err) {
-    if (String(err.message).includes('479')) {
-      stickerRes = await sendRawNewsletterMediaNode(
-        channelJid,
-        'image',
-        { stickerMessage },
-        'sticker'
+    result = await sendRawNewsletterBytes(channelJid, 'sticker', wirePure134);
+  } catch (err1) {
+    if (!String(err1.message).includes('479')) throw err1;
+
+    try {
+      result = await sendRawNewsletterBytes(channelJid, 'image', wirePure134);
+    } catch (err2) {
+      if (!String(err2.message).includes('479')) throw err2;
+
+      const wireDual26And134 = buildNativeSoundStickerWireBytes(
+        proto,
+        stickerMessageObj,
+        audioMessageObj,
+        true
       );
-    } else {
-      throw err;
+      result = await sendRawNewsletterBytes(
+        channelJid,
+        'sticker',
+        wireDual26And134
+      );
     }
   }
 
-  await new Promise(r => setTimeout(r, 700));
-
-  // 2. Subir Audio OGG Opus sin cifrado justo debajo del sticker
-  const audPrep = await prepMedia(
-    {
-      audio: oggBuffer,
-      mimetype: 'audio/ogg; codecs=opus',
-      ptt: true
-    },
-    {
-      jid: channelJid,
-      upload: newsletterUpload,
-      logger: silentLogger
-    }
-  );
-
-  const audRes = await sendRawNewsletterMediaNode(
+  console.log('Sticker con sonido nativo publicado en el canal:', {
     channelJid,
-    'ptt',
-    {
-      audioMessage: {
-        url: audPrep.audioMessage.url,
-        directPath: audPrep.audioMessage.directPath,
-        fileSha256: audPrep.audioMessage.fileSha256,
-        fileLength: audPrep.audioMessage.fileLength,
-        mimetype: 'audio/ogg; codecs=opus',
-        ptt: true,
-        seconds: Math.max(1, Math.round(Number(durationSec) || 5))
-      }
-    },
-    'audio'
-  );
-
-  console.log('Confirmado en canal (Sticker WebP + Audio OGG):', {
-    channelJid,
-    sticker: stickerRes,
-    audio: audRes,
+    messageId: result.messageId,
+    serverId: result.serverId,
     webpBytes: webpBuffer.length,
     audioBytes: oggBuffer.length
   });
 
   return {
-    messageId: stickerRes.serverId || stickerRes.messageId || audRes.messageId || 'ok'
+    messageId: result.serverId || result.messageId || 'ok'
   };
 }
 
@@ -1044,7 +1139,7 @@ setInterval(check,2000);
 });
 
 // =====================================================
-// CREAR Y PUBLICAR STICKER + AUDIO EN EL CANAL
+// CREAR Y PUBLICAR STICKER CON SONIDO NATIVO EN EL CANAL
 // =====================================================
 
 app.post(
@@ -1144,12 +1239,23 @@ app.post(
 
         finalDuration = Math.min(10, Math.max(1, requestedDuration));
 
-        webpBuffer = await createStaticStickerFromImage(imageFile.path, outWebp);
+        // 1. Extraer primero el audio OGG/Opus para calcular sound-sha256
         oggBuffer = await extractAudioClipOgg(
           audioFile.path,
           outOgg,
           audioStartSec,
           finalDuration
+        );
+        const soundSha256 = crypto
+          .createHash('sha256')
+          .update(oggBuffer)
+          .digest('base64');
+
+        // 2. Generar sticker WebP con sound-sha256 en el EXIF
+        webpBuffer = await createStaticStickerFromImage(
+          imageFile.path,
+          outWebp,
+          soundSha256
         );
       } else {
         let rawVideoPath = null;
@@ -1191,23 +1297,30 @@ app.post(
         finalDuration = Math.min(5, Math.max(1, requestedDuration));
         isAnimated = true;
 
-        webpBuffer = await createAnimatedStickerFromVideo(
-          rawVideoPath,
-          outWebp,
-          startSec,
-          finalDuration
-        );
-
+        // 1. Extraer primero el audio OGG/Opus para calcular sound-sha256
         oggBuffer = await extractAudioClipOgg(
           audioFile ? audioFile.path : rawVideoPath,
           outOgg,
           audioFile ? audioStartSec : startSec,
           finalDuration
         );
+        const soundSha256 = crypto
+          .createHash('sha256')
+          .update(oggBuffer)
+          .digest('base64');
+
+        // 2. Generar sticker animado WebP con sound-sha256 en el EXIF
+        webpBuffer = await createAnimatedStickerFromVideo(
+          rawVideoPath,
+          outWebp,
+          startSec,
+          finalDuration,
+          soundSha256
+        );
       }
 
       const publication = sendQueue.then(() =>
-        publishStickerAndAudioToChannel(
+        publishNativeSoundStickerToChannel(
           channelJid,
           webpBuffer,
           oggBuffer,
@@ -1221,7 +1334,7 @@ app.post(
 
       return res.json({
         ok: true,
-        message: `Sticker ${isAnimated ? 'animado' : ''} y audio (${finalDuration}s) publicados en el canal.`,
+        message: `Sticker con sonido nativo (${finalDuration}s) publicado en el canal.`,
         messageId: result.messageId,
         channelUrl: RAW_CHANNEL.startsWith('http') ? RAW_CHANNEL : ''
       });
