@@ -398,7 +398,7 @@
         onchange="cargarVideoGaleria(this)"
       />
       <div class="hint">
-        Soporta videos largos (hasta 100 MB). Al elegirlo podrás recortar los 5s exactos.
+        Soporta videos largos (hasta 100 MB). Al elegirlo podrás recortar hasta 10s exactos.
       </div>
     </div>
 
@@ -422,12 +422,15 @@
           <input type="number" id="startSec" min="0" step="0.1" value="0" oninput="onStartInputChange(this.value)" />
         </div>
         <div>
-          <label for="durationSec">Duración (máx. 5s)</label>
+          <label for="durationSec">Duración (máx. 10s)</label>
           <select id="durationSec" onchange="actualizarResumenClip()">
             <option value="2">2 segundos</option>
             <option value="3">3 segundos</option>
             <option value="4">4 segundos</option>
             <option value="5" selected>5 segundos</option>
+            <option value="7">7 segundos</option>
+            <option value="8">8 segundos</option>
+            <option value="10">10 segundos</option>
           </select>
         </div>
       </div>
