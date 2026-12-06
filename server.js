@@ -156,7 +156,7 @@ async function createAnimatedStickerFromVideo(
   soundSha256
 ) {
   const safeStart = Math.max(0, Number(startSec) || 0);
-  const safeDuration = Math.min(5, Math.max(1, Number(durationSec) || 5));
+  const safeDuration = Math.min(10, Math.max(1, Number(durationSec) || 5));
 
   const buildArgs = (fps, quality) => {
     const args = ['-y', '-threads', '1'];
@@ -186,12 +186,15 @@ async function createAnimatedStickerFromVideo(
     throw new Error('No se pudo generar el sticker animado desde el video.');
   }
 
-  // Límite estricto de WhatsApp para stickers animados: 500 KB
+  // Límite estricto de WhatsApp para stickers animados: 500 KB (ajustado hasta 10s)
   if (fs.statSync(outputWebp).size > 480 * 1024) {
     await runFFmpeg(buildArgs(6, 30));
   }
-  if (fs.statSync(outputWebp).size > 495 * 1024) {
+  if (fs.statSync(outputWebp).size > 490 * 1024) {
     await runFFmpeg(buildArgs(5, 22));
+  }
+  if (fs.statSync(outputWebp).size > 495 * 1024) {
+    await runFFmpeg(buildArgs(4, 18));
   }
 
   const rawWebp = fs.readFileSync(outputWebp);
@@ -1312,7 +1315,7 @@ app.post(
           rawVideoPath = await downloadVideoFromUrl(rawUrl, downloadedVideo);
         }
 
-        finalDuration = Math.min(5, Math.max(1, requestedDuration));
+        finalDuration = Math.min(10, Math.max(1, requestedDuration));
         isAnimated = true;
 
         // 1. Extraer primero el audio OGG/Opus para calcular sound-sha256
@@ -1327,7 +1330,7 @@ app.post(
           .update(oggBuffer)
           .digest('base64');
 
-        // 2. Generar sticker animado WebP con sound-sha256 en el EXIF
+        // 2. Generar sticker animado WebP (hasta 10s) con sound-sha256 en el EXIF
         webpBuffer = await createAnimatedStickerFromVideo(
           rawVideoPath,
           outWebp,
