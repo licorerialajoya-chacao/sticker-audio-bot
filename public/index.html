@@ -3,22 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sticker Studio • Stickers con Audio</title>
+  <title>STICKER AUDIOS 26 • Crea Stickers con Sonido para WhatsApp</title>
 
   <style>
     :root {
-      --bg: #070b14;
-      --surface: #0f172a;
-      --surface-2: #162033;
-      --border: rgba(148, 163, 184, 0.16);
+      --bg: #060a12;
+      --surface: #0e1626;
+      --surface-2: #152036;
+      --border: rgba(148, 163, 184, 0.15);
       --border-strong: rgba(148, 163, 184, 0.28);
       --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #22c55e;
-      --accent-dark: #052e16;
+      --accent-2: #10b981;
+      --accent-dark: #042411;
       --accent-glow: rgba(34, 197, 94, 0.28);
       --blue: #3b82f6;
-      --danger: #ef4444;
     }
 
     * {
@@ -26,89 +26,85 @@
       font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
     }
 
+    html {
+      scroll-behavior: smooth;
+    }
+
     body {
       margin: 0;
       min-height: 100vh;
       background:
-        radial-gradient(circle at 15% 15%, rgba(34, 197, 94, 0.12), transparent 40%),
-        radial-gradient(circle at 85% 85%, rgba(59, 130, 246, 0.12), transparent 45%),
+        radial-gradient(circle at 20% 0%, rgba(34, 197, 94, 0.14), transparent 42%),
+        radial-gradient(circle at 85% 25%, rgba(59, 130, 246, 0.12), transparent 45%),
         var(--bg);
       color: var(--text);
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      padding: 18px;
+      padding: 0 16px 48px;
     }
 
-    .card {
-      background: rgba(15, 23, 42, 0.88);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border: 1px solid var(--border);
-      border-radius: 24px;
-      max-width: 470px;
-      width: 100%;
-      padding: 24px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    .container {
+      max-width: 760px;
+      margin: 0 auto;
     }
 
-    /* HEADER */
-    .header {
+    /* NAVBAR SUPERIOR */
+    .navbar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
-      margin-bottom: 18px;
+      gap: 12px;
+      padding: 18px 0;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
     }
 
-    .brand {
+    .nav-brand {
       display: flex;
       align-items: center;
       gap: 10px;
+      text-decoration: none;
+      color: var(--text);
     }
 
-    .brand-icon {
+    .nav-logo {
       width: 38px;
       height: 38px;
       border-radius: 12px;
-      background: linear-gradient(135deg, #22c55e, #10b981);
-      color: #052e16;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: var(--accent-dark);
       display: flex;
       align-items: center;
       justify-content: center;
       font-size: 1.15rem;
-      font-weight: 800;
-      box-shadow: 0 6px 18px var(--accent-glow);
+      font-weight: 900;
+      box-shadow: 0 6px 20px var(--accent-glow);
       flex-shrink: 0;
     }
 
-    .brand-text h1 {
-      font-size: 1.12rem;
-      margin: 0;
+    .nav-title {
       font-weight: 800;
+      font-size: 1rem;
       letter-spacing: -0.02em;
     }
 
-    .brand-text p {
-      margin: 2px 0 0;
-      font-size: 0.74rem;
-      color: var(--muted);
+    .nav-sub {
+      font-size: 0.72rem;
+      color: #4ade80;
+      font-weight: 700;
     }
 
-    .header-actions {
+    .nav-right {
       display: flex;
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
-      justify-content: flex-end;
     }
 
     .pill {
       font-size: 0.73rem;
-      padding: 5px 10px;
+      padding: 5px 11px;
       border-radius: 999px;
       font-weight: 700;
-      background: var(--surface-2);
+      background: var(--surface);
       color: var(--muted);
       border: 1px solid var(--border);
       display: inline-flex;
@@ -127,7 +123,7 @@
     .pill.on {
       background: rgba(34, 197, 94, 0.12);
       color: #4ade80;
-      border-color: rgba(34, 197, 94, 0.3);
+      border-color: rgba(34, 197, 94, 0.32);
     }
 
     .pill.on .dot {
@@ -141,14 +137,14 @@
       border-color: rgba(250, 204, 21, 0.35);
     }
 
-    .btn-channel-top {
+    .btn-nav-channel {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       background: rgba(34, 197, 94, 0.14);
       color: #4ade80;
-      border: 1px solid rgba(34, 197, 94, 0.35);
-      padding: 6px 12px;
+      border: 1px solid rgba(34, 197, 94, 0.38);
+      padding: 6px 13px;
       border-radius: 999px;
       font-size: 0.75rem;
       font-weight: 700;
@@ -156,13 +152,219 @@
       transition: all 0.2s ease;
     }
 
-    .btn-channel-top:hover {
+    .btn-nav-channel:hover {
       background: var(--accent);
       color: var(--accent-dark);
-      transform: translateY(-1px);
     }
 
-    /* SEGMENTED TABS */
+    /* HERO / PORTADA ESTILO TTSTICKERS */
+    .hero {
+      text-align: center;
+      padding: 38px 10px 28px;
+    }
+
+    .hero-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.3);
+      color: #4ade80;
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 6px 14px;
+      border-radius: 999px;
+      margin-bottom: 16px;
+    }
+
+    .hero h1 {
+      font-size: clamp(1.75rem, 4.5vw, 2.55rem);
+      font-weight: 900;
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      margin: 0 auto 14px;
+      max-width: 640px;
+    }
+
+    .hero h1 span {
+      background: linear-gradient(135deg, #4ade80, #22c55e, #38bdf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero p {
+      color: var(--muted);
+      font-size: 0.98rem;
+      line-height: 1.6;
+      max-width: 580px;
+      margin: 0 auto 24px;
+    }
+
+    .hero p strong {
+      color: #e2e8f0;
+    }
+
+    .hero-buttons {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .btn-hero-create {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: linear-gradient(135deg, #22c55e, #16a34a);
+      color: #042411;
+      border: none;
+      padding: 14px 26px;
+      border-radius: 14px;
+      font-size: 0.96rem;
+      font-weight: 800;
+      text-decoration: none;
+      cursor: pointer;
+      box-shadow: 0 10px 28px var(--accent-glow);
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .btn-hero-create:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 34px rgba(34, 197, 94, 0.42);
+    }
+
+    .btn-hero-channel {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: var(--surface);
+      color: #f8fafc;
+      border: 1px solid var(--border-strong);
+      padding: 14px 22px;
+      border-radius: 14px;
+      font-size: 0.92rem;
+      font-weight: 700;
+      text-decoration: none;
+      transition: all 0.18s ease;
+    }
+
+    .btn-hero-channel:hover {
+      background: var(--surface-2);
+      border-color: var(--accent);
+      color: #4ade80;
+    }
+
+    /* PASOS PARA CREAR EL STICKER */
+    .steps-section {
+      margin: 10px 0 32px;
+    }
+
+    .steps-heading {
+      text-align: center;
+      font-size: 0.82rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #64748b;
+      margin-bottom: 14px;
+    }
+
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    @media (max-width: 680px) {
+      .steps-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .step-card {
+      background: rgba(14, 22, 38, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      transition: border-color 0.2s;
+    }
+
+    .step-card:hover {
+      border-color: rgba(34, 197, 94, 0.35);
+    }
+
+    .step-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 9px;
+      background: rgba(34, 197, 94, 0.15);
+      color: #4ade80;
+      font-weight: 800;
+      font-size: 0.82rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 10px;
+    }
+
+    .step-card h3 {
+      margin: 0 0 6px;
+      font-size: 0.94rem;
+      font-weight: 800;
+      color: #f8fafc;
+    }
+
+    .step-card p {
+      margin: 0;
+      font-size: 0.8rem;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+
+    /* TARJETA PRINCIPAL DEL CREADOR */
+    .studio-wrap {
+      max-width: 490px;
+      margin: 0 auto;
+    }
+
+    .card {
+      background: rgba(14, 22, 38, 0.94);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border-strong);
+      border-radius: 24px;
+      width: 100%;
+      padding: 24px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      gap: 10px;
+    }
+
+    .card-header h2 {
+      margin: 0;
+      font-size: 1.12rem;
+      font-weight: 800;
+    }
+
+    .card-header span {
+      font-size: 0.74rem;
+      color: #4ade80;
+      font-weight: 700;
+      background: rgba(34, 197, 94, 0.12);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    /* TABS */
     .tabs {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -237,10 +439,10 @@
       background: linear-gradient(135deg, #3b82f6, #2563eb);
       color: #fff;
       border: none;
-      padding: 0 15px;
+      padding: 0 16px;
       border-radius: 12px;
       font-weight: 700;
-      font-size: 0.82rem;
+      font-size: 0.83rem;
       cursor: pointer;
       white-space: nowrap;
       transition: transform 0.15s, opacity 0.2s;
@@ -281,10 +483,10 @@
       align-items: center;
       justify-content: center;
       gap: 10px;
-      background: rgba(7, 11, 20, 0.75);
+      background: rgba(6, 10, 18, 0.8);
       border: 1.5px dashed var(--border-strong);
       border-radius: 14px;
-      padding: 14px;
+      padding: 15px;
       cursor: pointer;
       transition: all 0.2s ease;
       text-align: center;
@@ -292,7 +494,7 @@
 
     .file-drop:hover {
       border-color: var(--accent);
-      background: rgba(34, 197, 94, 0.05);
+      background: rgba(34, 197, 94, 0.06);
     }
 
     .file-drop input[type="file"] {
@@ -361,8 +563,8 @@
       border-radius: 22px;
       overflow: hidden;
       background: #020617;
-      border: 2px solid rgba(34, 197, 94, 0.65);
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255,255,255,0.06);
+      border: 2px solid rgba(34, 197, 94, 0.7);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255,255,255,0.06);
       cursor: grab;
       touch-action: none;
       user-select: none;
@@ -375,27 +577,29 @@
     .sticker-viewport video,
     .sticker-viewport img {
       position: absolute;
+      display: block;
       max-width: none;
       max-height: none;
       pointer-events: none;
       user-select: none;
       transform-origin: top left;
+      background: transparent;
     }
 
     .viewport-badge {
       position: absolute;
       top: 8px;
       left: 8px;
-      background: rgba(2, 6, 23, 0.72);
+      background: rgba(2, 6, 23, 0.75);
       backdrop-filter: blur(6px);
       color: #e2e8f0;
       font-size: 0.66rem;
       font-weight: 700;
       padding: 3px 8px;
       border-radius: 999px;
-      border: 1px solid rgba(255,255,255,0.12);
+      border: 1px solid rgba(255,255,255,0.14);
       pointer-events: none;
-      z-index: 2;
+      z-index: 3;
     }
 
     .viewport-hint {
@@ -614,216 +818,269 @@
 
 <body>
 
-<div class="card">
+<div class="container">
 
-  <div class="header">
-    <div class="brand">
-      <div class="brand-icon">🔊</div>
-      <div class="brand-text">
-        <h1>Sticker Studio</h1>
-        <p>Stickers con audio 512×512</p>
+  <!-- BARRA SUPERIOR -->
+  <header class="navbar">
+    <a href="#crear-studio" class="nav-brand">
+      <div class="nav-logo">🔊</div>
+      <div>
+        <div class="nav-title">STICKER AUDIOS 26</div>
+        <div class="nav-sub">Stickers con sonido real • 512×512</div>
       </div>
-    </div>
+    </a>
 
-    <div class="header-actions">
+    <div class="nav-right">
       <span id="quotaPill" class="pill">4/4 hoy</span>
       <span id="botStatus" class="pill"><span class="dot"></span>Conectando</span>
-      <a id="topChannelBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn-channel-top hidden">
+      <a id="topChannelBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn-nav-channel hidden">
         Ver Canal ↗
       </a>
     </div>
-  </div>
+  </header>
 
-  <div class="tabs">
-    <button type="button" class="tab active" id="tabVideo" onclick="setMode('video')">
-      🎬 Video o URL
-    </button>
-    <button type="button" class="tab" id="tabCombo" onclick="setMode('combo')">
-      🖼️ Foto + Audio
-    </button>
-  </div>
+  <!-- SECCIÓN DE BIENVENIDA / DESCRIPCIÓN -->
+  <section class="hero">
+    <div class="hero-tag">✨ Canal Oficial de WhatsApp: STICKER AUDIOS 26</div>
+    <h1>Crea <span>Stickers con Audio</span> y publícalos directo en el canal</h1>
+    <p>
+      Convierte tus videos favoritos, enlaces de redes sociales o una foto con audio en
+      <strong>stickers animados 512×512 con sonido sincronizado</strong> listos para guardar y compartir en WhatsApp.
+    </p>
+    <div class="hero-buttons">
+      <a href="#crear-studio" class="btn-hero-create" onclick="enfocarCreador()">
+        ✨ Crear Sticker con Audio
+      </a>
+      <a id="heroChannelBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn-hero-channel hidden">
+        📢 Ir a STICKER AUDIOS 26 ↗
+      </a>
+    </div>
+  </section>
 
-  <!-- MODO 1: VIDEO O URL -->
-  <div id="boxVideo">
-
-    <div class="section">
-      <label for="videoUrl">Enlace de video (TikTok, Reels, YouTube, MP4...)</label>
-      <div class="url-row">
-        <input
-          type="url"
-          id="videoUrl"
-          placeholder="Pega aquí la URL del video..."
-          autocomplete="url"
-        />
-        <button type="button" class="btn-url" id="loadUrlBtn" onclick="cargarVideoUrl()">
-          Cargar
-        </button>
+  <!-- PASOS PARA CREAR EL STICKER -->
+  <section class="steps-section">
+    <div class="steps-heading">¿Cómo crear tu sticker en 3 pasos?</div>
+    <div class="steps-grid">
+      <div class="step-card">
+        <div class="step-num">1</div>
+        <h3>Elige tu video o enlace</h3>
+        <p>Pega la URL de un video, súbelo desde tu galería o combina una foto con cualquier audio.</p>
+      </div>
+      <div class="step-card">
+        <div class="step-num">2</div>
+        <h3>Encuadra y recorta</h3>
+        <p>Mueve y haz zoom dentro del cuadro real <strong>512×512</strong> y selecciona el inicio y fin (hasta 10s).</p>
+      </div>
+      <div class="step-card">
+        <div class="step-num">3</div>
+        <h3>Envía a STICKER AUDIOS 26</h3>
+        <p>Pulsa crear y tu sticker se publicará al instante con audio sincronizado en nuestro canal.</p>
       </div>
     </div>
+  </section>
 
-    <div class="divider">O ELIGE DE TU GALERÍA</div>
+  <!-- ESTUDIO CREADOR DE STICKERS -->
+  <main id="crear-studio" class="studio-wrap">
+    <div class="card">
 
-    <div class="section">
-      <div class="file-drop">
-        <input
-          type="file"
-          id="videoFile"
-          accept="video/*"
-          onchange="cargarVideoGaleria(this)"
-        />
-        <span>📁 Toca para seleccionar un video de tu dispositivo</span>
-      </div>
-    </div>
-
-    <!-- EDITOR CON VISOR REAL 512x512 -->
-    <div id="videoEditor" class="editor-box hidden">
-      <div class="editor-top">
-        <span>✂️ Encuadra y recorta (máx. 10s)</span>
-        <button type="button" class="btn-ghost" onclick="limpiarVideoEditor()">Quitar</button>
+      <div class="card-header">
+        <h2>Crear Sticker con Sonido</h2>
+        <span>Formato 512×512</span>
       </div>
 
-      <div class="viewport-wrapper">
-        <div class="sticker-viewport" id="videoViewport">
-          <span class="viewport-badge">512 × 512</span>
-          <video id="videoPlayer" playsinline></video>
-        </div>
-        <div class="viewport-hint">
-          Arrastra el video dentro del cuadro para ajustar la cara o escena
-        </div>
-
-        <div class="zoom-bar">
-          <span>🔍 Zoom <b id="zoomLabel">1.0x</b></span>
-          <input type="range" id="zoomRange" min="1" max="3" step="0.05" value="1" oninput="onZoomChange('video', this.value)" />
-          <button type="button" class="btn-ghost" onclick="resetCrop('video')">Centrar</button>
-        </div>
-      </div>
-
-      <label for="startRange" style="font-size:0.75rem; color:#94a3b8;">
-        Mover en la línea de tiempo (<span id="videoTotalLabel">0.0s</span>)
-      </label>
-      <input type="range" id="startRange" min="0" max="0" step="0.1" value="0" oninput="onSliderChange(this.value)" />
-
-      <div class="trim-grid">
-        <div>
-          <label for="startSec">Inicio (seg)</label>
-          <input type="number" id="startSec" min="0" step="0.1" value="0" oninput="onStartInputChange(this.value)" />
-        </div>
-        <div>
-          <label for="endSec">Fin (seg)</label>
-          <input type="number" id="endSec" min="0.5" step="0.1" value="10" oninput="onEndInputChange()" />
-        </div>
-      </div>
-
-      <div class="btn-row">
-        <button type="button" class="btn-mini" onclick="usarInicioActualVideo()">
-          📍 Inicio aquí
+      <div class="tabs">
+        <button type="button" class="tab active" id="tabVideo" onclick="setMode('video')">
+          🎬 Video o URL
         </button>
-        <button type="button" class="btn-mini" onclick="usarFinActualVideo()">
-          🏁 Fin aquí
-        </button>
-        <button type="button" class="btn-mini" id="previewClipBtn" onclick="togglePrevisualizarClip()">
-          ▶️ Probar
+        <button type="button" class="tab" id="tabCombo" onclick="setMode('combo')">
+          🖼️ Foto + Audio
         </button>
       </div>
 
-      <div class="summary-chip" id="clipSummary">
-        Escena: 0.0s → 10.0s (10.0s)
-      </div>
-    </div>
+      <!-- MODO 1: VIDEO O URL -->
+      <div id="boxVideo">
 
-  </div>
-
-  <!-- MODO 2: FOTO + AUDIO -->
-  <div id="boxCombo" class="hidden">
-
-    <div class="section">
-      <label>1. Imagen del sticker</label>
-      <div class="file-drop">
-        <input type="file" id="imageFile" accept="image/*" onchange="previsualizarImagen(this)" />
-        <span>🖼️ Seleccionar imagen o foto</span>
-      </div>
-    </div>
-
-    <div id="imageCropBox" class="editor-box hidden">
-      <div class="editor-top">
-        <span>📐 Encuadre 512 × 512</span>
-        <button type="button" class="btn-ghost" onclick="resetCrop('image')">Centrar</button>
-      </div>
-      <div class="viewport-wrapper" style="margin-bottom:0;">
-        <div class="sticker-viewport" id="imageViewport">
-          <span class="viewport-badge">512 × 512</span>
-          <img id="imgPreview" alt="Vista previa" />
+        <div class="section">
+          <label for="videoUrl">Enlace de video (TikTok, Reels, YouTube, MP4...)</label>
+          <div class="url-row">
+            <input
+              type="url"
+              id="videoUrl"
+              placeholder="Pega aquí la URL del video..."
+              autocomplete="url"
+            />
+            <button type="button" class="btn-url" id="loadUrlBtn" onclick="cargarVideoUrl()">
+              Cargar
+            </button>
+          </div>
         </div>
-        <div class="zoom-bar">
-          <span>🔍 Zoom <b id="imgZoomLabel">1.0x</b></span>
-          <input type="range" id="imgZoomRange" min="1" max="3" step="0.05" value="1" oninput="onZoomChange('image', this.value)" />
+
+        <div class="divider">O ELIGE DE TU GALERÍA</div>
+
+        <div class="section">
+          <div class="file-drop">
+            <input
+              type="file"
+              id="videoFile"
+              accept="video/*"
+              onchange="cargarVideoGaleria(this)"
+            />
+            <span id="videoDropLabel">📁 Toca para seleccionar un video de tu dispositivo</span>
+          </div>
         </div>
-      </div>
-    </div>
 
-    <div class="section" style="margin-top:14px;">
-      <label>2. Audio del sticker</label>
-      <div class="file-drop">
-        <input type="file" id="audioFile" accept="audio/*" onchange="cargarAudioEditor(this)" />
-        <span>🎵 Seleccionar archivo de audio</span>
-      </div>
-    </div>
+        <!-- EDITOR CON VISOR REAL 512x512 -->
+        <div id="videoEditor" class="editor-box hidden">
+          <div class="editor-top">
+            <span>✂️ Encuadra y recorta (máx. 10s)</span>
+            <button type="button" class="btn-ghost" onclick="limpiarVideoEditor()">Quitar</button>
+          </div>
 
-    <div id="audioEditor" class="editor-box hidden">
-      <div class="editor-top">
-        <span>✂️ Recortar audio (máx. 10s)</span>
-      </div>
-      <audio id="audioPlayer" controls></audio>
+          <div class="viewport-wrapper">
+            <div class="sticker-viewport" id="videoViewport">
+              <span class="viewport-badge">512 × 512</span>
+              <video id="videoPlayer" preload="auto" muted playsinline webkit-playsinline></video>
+            </div>
+            <div class="viewport-hint">
+              Arrastra el video dentro del cuadro para ajustar la cara o escena
+            </div>
 
-      <div class="trim-grid">
-        <div>
-          <label for="audioStartSec">Inicio (seg)</label>
-          <input type="number" id="audioStartSec" min="0" step="0.1" value="0" oninput="onAudioStartInputChange()" />
+            <div class="zoom-bar">
+              <span>🔍 Zoom <b id="zoomLabel">1.0x</b></span>
+              <input type="range" id="zoomRange" min="1" max="3" step="0.05" value="1" oninput="onZoomChange('video', this.value)" />
+              <button type="button" class="btn-ghost" onclick="resetCrop('video')">Centrar</button>
+            </div>
+          </div>
+
+          <label for="startRange" style="font-size:0.75rem; color:#94a3b8;">
+            Mover en la línea de tiempo (<span id="videoTotalLabel">0.0s</span>)
+          </label>
+          <input type="range" id="startRange" min="0" max="0" step="0.1" value="0" oninput="onSliderChange(this.value)" />
+
+          <div class="trim-grid">
+            <div>
+              <label for="startSec">Inicio (seg)</label>
+              <input type="number" id="startSec" min="0" step="0.1" value="0" oninput="onStartInputChange(this.value)" />
+            </div>
+            <div>
+              <label for="endSec">Fin (seg)</label>
+              <input type="number" id="endSec" min="0.5" step="0.1" value="10" oninput="onEndInputChange()" />
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button type="button" class="btn-mini" onclick="usarInicioActualVideo()">
+              📍 Inicio aquí
+            </button>
+            <button type="button" class="btn-mini" onclick="usarFinActualVideo()">
+              🏁 Fin aquí
+            </button>
+            <button type="button" class="btn-mini" id="previewClipBtn" onclick="togglePrevisualizarClip()">
+              ▶️ Probar
+            </button>
+          </div>
+
+          <div class="summary-chip" id="clipSummary">
+            Escena: 0.0s → 10.0s (10.0s)
+          </div>
         </div>
-        <div>
-          <label for="audioEndSec">Fin (seg)</label>
-          <input type="number" id="audioEndSec" min="0.5" step="0.1" value="10" oninput="onAudioEndInputChange()" />
-        </div>
+
       </div>
 
-      <div class="btn-row-2">
-        <button type="button" class="btn-mini" onclick="usarInicioActualAudio()">
-          📍 Inicio aquí
+      <!-- MODO 2: FOTO + AUDIO -->
+      <div id="boxCombo" class="hidden">
+
+        <div class="section">
+          <label>1. Imagen del sticker</label>
+          <div class="file-drop">
+            <input type="file" id="imageFile" accept="image/*" onchange="previsualizarImagen(this)" />
+            <span id="imageDropLabel">🖼️ Seleccionar imagen o foto</span>
+          </div>
+        </div>
+
+        <div id="imageCropBox" class="editor-box hidden">
+          <div class="editor-top">
+            <span>📐 Encuadre 512 × 512</span>
+            <button type="button" class="btn-ghost" onclick="resetCrop('image')">Centrar</button>
+          </div>
+          <div class="viewport-wrapper" style="margin-bottom:0;">
+            <div class="sticker-viewport" id="imageViewport">
+              <span class="viewport-badge">512 × 512</span>
+              <img id="imgPreview" alt="Vista previa" />
+            </div>
+            <div class="zoom-bar">
+              <span>🔍 Zoom <b id="imgZoomLabel">1.0x</b></span>
+              <input type="range" id="imgZoomRange" min="1" max="3" step="0.05" value="1" oninput="onZoomChange('image', this.value)" />
+            </div>
+          </div>
+        </div>
+
+        <div class="section" style="margin-top:14px;">
+          <label>2. Audio del sticker</label>
+          <div class="file-drop">
+            <input type="file" id="audioFile" accept="audio/*" onchange="cargarAudioEditor(this)" />
+            <span id="audioDropLabel">🎵 Seleccionar archivo de audio</span>
+          </div>
+        </div>
+
+        <div id="audioEditor" class="editor-box hidden">
+          <div class="editor-top">
+            <span>✂️ Recortar audio (máx. 10s)</span>
+          </div>
+          <audio id="audioPlayer" controls></audio>
+
+          <div class="trim-grid">
+            <div>
+              <label for="audioStartSec">Inicio (seg)</label>
+              <input type="number" id="audioStartSec" min="0" step="0.1" value="0" oninput="onAudioStartInputChange()" />
+            </div>
+            <div>
+              <label for="audioEndSec">Fin (seg)</label>
+              <input type="number" id="audioEndSec" min="0.5" step="0.1" value="10" oninput="onAudioEndInputChange()" />
+            </div>
+          </div>
+
+          <div class="btn-row-2">
+            <button type="button" class="btn-mini" onclick="usarInicioActualAudio()">
+              📍 Inicio aquí
+            </button>
+            <button type="button" class="btn-mini" id="previewAudioBtn" onclick="togglePrevisualizarAudio()">
+              ▶️ Probar audio
+            </button>
+          </div>
+
+          <div class="summary-chip" id="audioSummary">
+            Audio: 0.0s → 10.0s (10.0s)
+          </div>
+        </div>
+
+      </div>
+
+      <button
+        type="button"
+        class="btn-primary"
+        id="sendBtn"
+        onclick="publicarSticker()"
+      >
+        ✨ Crear y Enviar a STICKER AUDIOS 26
+      </button>
+
+      <div id="resultMsg" class="msg"></div>
+
+      <div class="footer">
+        <span>STICKER AUDIOS 26 • Máx. 4 stickers/día</span>
+        <button type="button" class="creator-trigger" id="creatorBtn" onclick="toggleCreatorPanel()">
+          🔑 Creador
         </button>
-        <button type="button" class="btn-mini" id="previewAudioBtn" onclick="togglePrevisualizarAudio()">
-          ▶️ Probar audio
-        </button>
       </div>
 
-      <div class="summary-chip" id="audioSummary">
-        Audio: 0.0s → 10.0s (10.0s)
+      <div id="creatorPanel" class="creator-panel hidden">
+        <input type="password" id="creatorKeyInput" placeholder="Clave de creador..." />
+        <button type="button" class="btn-url" onclick="guardarClaveCreador()">Activar</button>
       </div>
+
     </div>
-
-  </div>
-
-  <button
-    type="button"
-    class="btn-primary"
-    id="sendBtn"
-    onclick="publicarSticker()"
-  >
-    ✨ Crear y Enviar al Canal
-  </button>
-
-  <div id="resultMsg" class="msg"></div>
-
-  <div class="footer">
-    <span>STICKER AUDIOS 26</span>
-    <button type="button" class="creator-trigger" id="creatorBtn" onclick="toggleCreatorPanel()">
-      🔑 Creador
-    </button>
-  </div>
-
-  <div id="creatorPanel" class="creator-panel hidden">
-    <input type="password" id="creatorKeyInput" placeholder="Clave de creador..." />
-    <button type="button" class="btn-url" onclick="guardarClaveCreador()">Activar</button>
-  </div>
+  </main>
 
 </div>
 
@@ -842,7 +1099,6 @@
   let totalVideoSec = 0;
   let creatorKey = localStorage.getItem('sticker_creator_key') || '';
 
-  // Estado de encuadre 512x512 (zoom >= 1, panX/panY en [0, 1])
   const cropState = {
     video: { zoom: 1, panX: 0.5, panY: 0.5, natW: 512, natH: 512 },
     image: { zoom: 1, panX: 0.5, panY: 0.5, natW: 512, natH: 512 }
@@ -850,11 +1106,16 @@
 
   const $ = (id) => document.getElementById(id);
 
-  // Permite activar clave directamente por URL (?creator=CLAVE)
   const urlParams = new URLSearchParams(window.location.search);
   if (urlParams.get('creator')) {
     creatorKey = urlParams.get('creator').trim();
     localStorage.setItem('sticker_creator_key', creatorKey);
+  }
+
+  function enfocarCreador() {
+    setTimeout(() => {
+      $('videoUrl')?.focus({ preventScroll: true });
+    }, 350);
   }
 
   function setMode(m) {
@@ -939,6 +1200,10 @@
         const topBtn = $('topChannelBtn');
         topBtn.href = d.channelUrl;
         topBtn.classList.remove('hidden');
+
+        const heroBtn = $('heroChannelBtn');
+        heroBtn.href = d.channelUrl;
+        heroBtn.classList.remove('hidden');
       }
 
       updateQuotaUI(d.isCreator, d.remainingToday, d.dailyLimit);
@@ -959,11 +1224,14 @@
   function applyMediaTransform(type) {
     const state = cropState[type];
     const el = type === 'video' ? $('videoPlayer') : $('imgPreview');
-    if (!el || !state.natW || !state.natH) return;
+    if (!el) return;
 
-    const baseScale = Math.max(VIEWPORT_SIZE / state.natW, VIEWPORT_SIZE / state.natH);
-    const dispW = state.natW * baseScale * state.zoom;
-    const dispH = state.natH * baseScale * state.zoom;
+    const natW = state.natW > 0 ? state.natW : VIEWPORT_SIZE;
+    const natH = state.natH > 0 ? state.natH : VIEWPORT_SIZE;
+
+    const baseScale = Math.max(VIEWPORT_SIZE / natW, VIEWPORT_SIZE / natH);
+    const dispW = natW * baseScale * state.zoom;
+    const dispH = natH * baseScale * state.zoom;
 
     const maxOffsetX = Math.max(0, dispW - VIEWPORT_SIZE);
     const maxOffsetY = Math.max(0, dispH - VIEWPORT_SIZE);
@@ -1022,9 +1290,11 @@
     vp.addEventListener('pointermove', (e) => {
       if (!dragging) return;
       const state = cropState[type];
-      const baseScale = Math.max(VIEWPORT_SIZE / state.natW, VIEWPORT_SIZE / state.natH);
-      const dispW = state.natW * baseScale * state.zoom;
-      const dispH = state.natH * baseScale * state.zoom;
+      const natW = state.natW > 0 ? state.natW : VIEWPORT_SIZE;
+      const natH = state.natH > 0 ? state.natH : VIEWPORT_SIZE;
+      const baseScale = Math.max(VIEWPORT_SIZE / natW, VIEWPORT_SIZE / natH);
+      const dispW = natW * baseScale * state.zoom;
+      const dispH = natH * baseScale * state.zoom;
       const maxOffsetX = dispW - VIEWPORT_SIZE;
       const maxOffsetY = dispH - VIEWPORT_SIZE;
 
@@ -1118,7 +1388,7 @@
   }
 
   // =====================================================
-  // EDITOR DE VIDEO (GALERÍA Y URL)
+  // EDITOR DE VIDEO (GALERÍA Y URL) - PINTADO INMEDIATO
   // =====================================================
 
   function detenerPreviews() {
@@ -1126,7 +1396,10 @@
     isLoopingAudio = false;
     const vp = $('videoPlayer');
     const ap = $('audioPlayer');
-    if (vp) vp.pause();
+    if (vp) {
+      vp.pause();
+      vp.muted = true;
+    }
     if (ap) ap.pause();
     if ($('previewClipBtn')) {
       $('previewClipBtn').textContent = '▶️ Probar';
@@ -1141,8 +1414,18 @@
   function abrirVideoEnEditor(srcUrl) {
     detenerPreviews();
     const player = $('videoPlayer');
-    player.src = srcUrl;
+
+    // Mostrar editor y asignar dimensiones iniciales antes de cargar metadata
     $('videoEditor').classList.remove('hidden');
+    cropState.video.natW = 512;
+    cropState.video.natH = 512;
+    resetCrop('video');
+
+    player.muted = true;
+    player.playsInline = true;
+    player.preload = 'auto';
+    player.src = srcUrl;
+    player.load();
 
     player.onloadedmetadata = () => {
       cropState.video.natW = player.videoWidth || 512;
@@ -1165,6 +1448,26 @@
       $('videoTotalLabel').textContent = `${totalVideoSec.toFixed(1)}s total`;
 
       syncVideoInputsFromRange(getVideoRange(), true);
+
+      // Adelantar 0.05s para decodificar el primer fotograma visible
+      if (totalVideoSec > 0.1) {
+        player.currentTime = 0.05;
+      }
+    };
+
+    player.onloadeddata = () => {
+      applyMediaTransform('video');
+      if (!isLoopingClip) {
+        player.muted = true;
+        const p = player.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            if (!isLoopingClip) {
+              player.pause();
+            }
+          }).catch(() => {});
+        }
+      }
     };
 
     player.ontimeupdate = () => {
@@ -1195,6 +1498,7 @@
     }
 
     $('videoUrl').value = '';
+    $('videoDropLabel').textContent = `✅ Video cargado: ${file.name}`;
     activePreviewId = null;
 
     if (objectVideoUrl) URL.revokeObjectURL(objectVideoUrl);
@@ -1219,6 +1523,7 @@
     }
 
     $('videoFile').value = '';
+    $('videoDropLabel').textContent = '📁 Toca para seleccionar un video de tu dispositivo';
     activePreviewId = null;
     const btn = $('loadUrlBtn');
     btn.disabled = true;
@@ -1252,6 +1557,7 @@
     totalVideoSec = 0;
     $('videoFile').value = '';
     $('videoUrl').value = '';
+    $('videoDropLabel').textContent = '📁 Toca para seleccionar un video de tu dispositivo';
     activePreviewId = null;
     if (objectVideoUrl) {
       URL.revokeObjectURL(objectVideoUrl);
@@ -1333,6 +1639,7 @@
     const r = getVideoRange();
     syncVideoInputsFromRange(r, true);
     isLoopingClip = true;
+    player.muted = false;
     player.currentTime = r.start;
     player.play().catch(() => {});
     btn.textContent = '⏹️ Parar';
@@ -1348,8 +1655,10 @@
     const img = $('imgPreview');
     if (!file) {
       $('imageCropBox').classList.add('hidden');
+      $('imageDropLabel').textContent = '🖼️ Seleccionar imagen o foto';
       return;
     }
+    $('imageDropLabel').textContent = `✅ Imagen: ${file.name}`;
     img.onload = () => {
       cropState.image.natW = img.naturalWidth || 512;
       cropState.image.natH = img.naturalHeight || 512;
@@ -1364,8 +1673,10 @@
     const file = input.files && input.files[0];
     if (!file) {
       $('audioEditor').classList.add('hidden');
+      $('audioDropLabel').textContent = '🎵 Seleccionar archivo de audio';
       return;
     }
+    $('audioDropLabel').textContent = `✅ Audio: ${file.name}`;
     if (objectAudioUrl) URL.revokeObjectURL(objectAudioUrl);
     objectAudioUrl = URL.createObjectURL(file);
 
@@ -1510,7 +1821,7 @@
     btn.textContent = '⏳ Sincronizando y enviando...';
 
     showMessage(
-      'Creando sticker 512×512 con audio sincronizado y enviándolo al canal...',
+      'Creando sticker 512×512 con audio sincronizado y enviándolo a STICKER AUDIOS 26...',
       'loading'
     );
 
@@ -1546,7 +1857,7 @@
 
       const title = document.createElement('div');
       title.style.fontSize = '0.95rem';
-      title.textContent = '¡Sticker enviado al canal con éxito!';
+      title.textContent = '¡Sticker enviado a STICKER AUDIOS 26 con éxito!';
       msg.appendChild(title);
 
       const detail = document.createElement('p');
@@ -1560,13 +1871,15 @@
         link.href = data.channelUrl;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.textContent = 'Abrir Canal de WhatsApp ↗';
+        link.textContent = 'Abrir Canal STICKER AUDIOS 26 ↗';
         msg.appendChild(link);
       }
 
       limpiarVideoEditor();
       $('imageFile').value = '';
       $('audioFile').value = '';
+      $('imageDropLabel').textContent = '🖼️ Seleccionar imagen o foto';
+      $('audioDropLabel').textContent = '🎵 Seleccionar archivo de audio';
       $('imageCropBox').classList.add('hidden');
       $('audioEditor').classList.add('hidden');
     } catch (err) {
@@ -1577,7 +1890,7 @@
     } finally {
       isSending = false;
       btn.disabled = false;
-      btn.textContent = '✨ Crear y Enviar al Canal';
+      btn.textContent = '✨ Crear y Enviar a STICKER AUDIOS 26';
       checkBot();
     }
   }
