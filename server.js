@@ -13,10 +13,14 @@ const dns = require('dns').promises;
 const net = require('net');
 
 const app = express();
+app.set('trust proxy', 1);
+
 const PORT = Number(process.env.PORT) || 3000;
 const MONGODB_URI = process.env.MONGODB_URI;
 const BOT_PHONE = (process.env.PHONE_NUMBER || '').replace(/\D/g, '');
 const RAW_CHANNEL = (process.env.CHANNEL_JID || process.env.CHANNEL_URL || '').trim();
+const CREATOR_KEY = (process.env.CREATOR_KEY || process.env.ADMIN_KEY || 'STICKER26VIP').trim();
+const DAILY_USER_LIMIT = 4;
 const TMP_DIR = path.join(__dirname, 'tmp');
 
 fs.mkdirSync(TMP_DIR, { recursive: true });
@@ -55,6 +59,106 @@ setInterval(() => {
     }
   }
 }, 5 * 60 * 1000);
+
+function getPublicChannelUrl() {
+  if (!RAW_CHANNEL) return '';
+  if (RAW_CHANNEL.startsWith('http://') || RAW_CHANNEL.startsWith('https://')) {
+    return RAW_CHANNEL;
+  }
+  if (!RAW_CHANNEL.endsWith('@newsletter')) {
+    return `https://whatsapp.com/channel/${RAW_CHANNEL}`;
+  }
+  return '';
+}
+
+// =====================================================
+// CONTROL DE LÍMITE DIARIO (4/DÍA USUARIOS, ILIMITADO CREADOR)
+// =====================================================
+
+function getTodayDateKey() {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Caracas',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date());
+  } catch (_) {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function getClientIp(req) {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.ip || req.socket?.remoteAddress || 'unknown';
+}
+
+function isCreatorRequest(req) {
+  if (!CREATOR_KEY) return false;
+  const provided = String(
+    req.headers['x-creator-key'] ||
+    req.body?.creatorKey ||
+    req.query?.key ||
+    ''
+  ).trim();
+  return provided.length > 0 && provided === CREATOR_KEY;
+}
+
+async function getDailyLimitsCollection() {
+  if (!MONGODB_URI) return null;
+  if (!mongoClient) {
+    mongoClient = new MongoClient(MONGODB_URI, {
+      serverSelectionTimeoutMS: 15000
+    });
+    await mongoClient.connect();
+  }
+  return mongoClient.db('stickerbot').collection('daily_limits');
+}
+
+async function getUserDailyUsage(req) {
+  const col = await getDailyLimitsCollection();
+  if (!col) return { count: 0, remaining: DAILY_USER_LIMIT };
+
+  const dateKey = getTodayDateKey();
+  const ipHash = crypto
+    .createHash('sha256')
+    .update(getClientIp(req))
+    .digest('hex')
+    .slice(0, 24);
+  const docId = `${dateKey}:${ipHash}`;
+
+  const doc = await col.findOne({ _id: docId });
+  const count = Number(doc?.count) || 0;
+  return {
+    docId,
+    dateKey,
+    count,
+    remaining: Math.max(0, DAILY_USER_LIMIT - count)
+  };
+}
+
+async function incrementUserDailyUsage(req) {
+  const col = await getDailyLimitsCollection();
+  if (!col) return { count: 1, remaining: DAILY_USER_LIMIT - 1 };
+
+  const { docId, dateKey } = await getUserDailyUsage(req);
+  const res = await col.findOneAndUpdate(
+    { _id: docId },
+    {
+      $inc: { count: 1 },
+      $set: { dateKey, updatedAt: new Date() }
+    },
+    { upsert: true, returnDocument: 'after' }
+  );
+  const count = Number(res?.count ?? res?.value?.count) || 1;
+  return {
+    count,
+    remaining: Math.max(0, DAILY_USER_LIMIT - count)
+  };
+}
 
 // =====================================================
 // METADATOS EXIF NATIVOS PARA STICKER CON SONIDO (0x5741)
@@ -106,7 +210,7 @@ function addStickerExif(
 }
 
 // =====================================================
-// COMANDOS DEL SISTEMA Y CONVERSIÓN FFMPEG (BAJA RAM)
+// COMANDOS DEL SISTEMA Y CONVERSIÓN FFMPEG (512x512 + LIP SYNC)
 // =====================================================
 
 function runCommand(command, args, timeout = 120000) {
@@ -148,53 +252,70 @@ function cleanupFiles(files) {
   }
 }
 
+function buildSquareCropFilter(zoom = 1, panX = 0.5, panY = 0.5) {
+  const safeZoom = Math.min(3, Math.max(1, Number(zoom) || 1));
+  const safePanX = Math.min(1, Math.max(0, Number.isFinite(Number(panX)) ? Number(panX) : 0.5));
+  const safePanY = Math.min(1, Math.max(0, Number.isFinite(Number(panY)) ? Number(panY) : 0.5));
+
+  const scaleExpr = `scale='trunc(iw*max(512/iw,512/ih)*${safeZoom.toFixed(4)}/2)*2':'trunc(ih*max(512/iw,512/ih)*${safeZoom.toFixed(4)}/2)*2':flags=fast_bilinear`;
+  const cropExpr = `crop=512:512:'trunc((iw-512)*${safePanX.toFixed(4)})':'trunc((ih-512)*${safePanY.toFixed(4)})'`;
+  return `${scaleExpr},${cropExpr}`;
+}
+
 async function createAnimatedStickerFromVideo(
   inputPath,
   outputWebp,
   startSec,
   durationSec,
-  soundSha256
+  soundSha256,
+  cropOptions = {}
 ) {
   const safeStart = Math.max(0, Number(startSec) || 0);
   const safeDuration = Math.min(10, Math.max(1, Number(durationSec) || 5));
+  const spatialFilter = buildSquareCropFilter(
+    cropOptions.zoom,
+    cropOptions.panX,
+    cropOptions.panY
+  );
 
+  // Prioriza FPS alto (12 -> 10 -> 9 -> 8) y baja calidad (q:v) para mantener
+  // sincronización exacta de labios y fluidez por debajo de 500 KB
   const buildArgs = (fps, quality) => {
     const args = ['-y', '-threads', '1'];
     if (safeStart > 0) {
-      args.push('-ss', safeStart.toFixed(2));
+      args.push('-ss', safeStart.toFixed(3));
     }
     args.push(
       '-i', inputPath,
-      '-t', safeDuration.toFixed(2),
+      '-t', safeDuration.toFixed(3),
       '-an',
-      '-vf', `fps=${fps},scale=512:512:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=512:512`,
+      '-vf', `fps=${fps},${spatialFilter},setpts=PTS-STARTPTS`,
+      '-fps_mode', 'cfr',
       '-vcodec', 'libwebp',
       '-lossless', '0',
-      '-compression_level', '2',
+      '-compression_level', '3',
       '-q:v', String(quality),
       '-loop', '0',
-      '-preset', 'default',
-      '-vsync', '0',
+      '-preset', 'picture',
       outputWebp
     );
     return args;
   };
 
-  await runFFmpeg(buildArgs(8, 45));
+  await runFFmpeg(buildArgs(12, 34));
 
   if (!fs.existsSync(outputWebp) || fs.statSync(outputWebp).size === 0) {
     throw new Error('No se pudo generar el sticker animado desde el video.');
   }
 
-  // Límite estricto de WhatsApp para stickers animados: 500 KB (ajustado hasta 10s)
-  if (fs.statSync(outputWebp).size > 480 * 1024) {
-    await runFFmpeg(buildArgs(6, 30));
+  if (fs.statSync(outputWebp).size > 485 * 1024) {
+    await runFFmpeg(buildArgs(10, 24));
   }
   if (fs.statSync(outputWebp).size > 490 * 1024) {
-    await runFFmpeg(buildArgs(5, 22));
+    await runFFmpeg(buildArgs(9, 17));
   }
   if (fs.statSync(outputWebp).size > 495 * 1024) {
-    await runFFmpeg(buildArgs(4, 18));
+    await runFFmpeg(buildArgs(8, 12));
   }
 
   const rawWebp = fs.readFileSync(outputWebp);
@@ -207,12 +328,23 @@ async function createAnimatedStickerFromVideo(
   );
 }
 
-async function createStaticStickerFromImage(inputPath, outputWebp, soundSha256) {
+async function createStaticStickerFromImage(
+  inputPath,
+  outputWebp,
+  soundSha256,
+  cropOptions = {}
+) {
+  const spatialFilter = buildSquareCropFilter(
+    cropOptions.zoom,
+    cropOptions.panX,
+    cropOptions.panY
+  );
+
   await runFFmpeg([
     '-y',
     '-threads', '1',
     '-i', inputPath,
-    '-vf', 'scale=512:512:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=512:512,format=yuva420p',
+    '-vf', `${spatialFilter},format=yuva420p`,
     '-vcodec', 'libwebp',
     '-lossless', '0',
     '-compression_level', '3',
@@ -240,13 +372,14 @@ async function extractAudioClipOgg(inputPath, outputOgg, startSec, durationSec) 
 
   const args = ['-y', '-threads', '1'];
   if (safeStart > 0) {
-    args.push('-ss', safeStart.toFixed(2));
+    args.push('-ss', safeStart.toFixed(3));
   }
   args.push(
     '-i', inputPath,
-    '-t', safeDuration.toFixed(2),
+    '-t', safeDuration.toFixed(3),
     '-vn',
     '-map', '0:a:0',
+    '-af', 'asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0',
     '-c:a', 'libopus',
     '-b:a', '48k',
     '-ar', '48000',
@@ -310,8 +443,6 @@ function buildNativeSoundStickerWireBytes(
     AudioMsgProto.encode(AudioMsgProto.create(audioMessageObj)).finish()
   );
 
-  // Campos extendidos dentro de StickerMessage:
-  // 24 = premium (0), 25 = emojis ("🔊"), 26 = audioMessage
   const extendedStickerBytes = Buffer.concat([
     baseStickerBytes,
     encodeVarintField(24, 0),
@@ -319,13 +450,8 @@ function buildNativeSoundStickerWireBytes(
     encodeLengthDelimitedField(26, audioBytes)
   ]);
 
-  // Message { stickerMessage (26): StickerMessage }
   const innerMessageBytes = encodeLengthDelimitedField(26, extendedStickerBytes);
-
-  // FutureProofMessage { message (1): Message }
   const futureProofBytes = encodeLengthDelimitedField(1, innerMessageBytes);
-
-  // Message { audioStickerMessage (134): FutureProofMessage }
   const field134Bytes = encodeLengthDelimitedField(134, futureProofBytes);
 
   if (includeTopLevelSticker) {
@@ -431,7 +557,6 @@ async function publishNativeSoundStickerToChannel(
   const newsletterUpload = getNewsletterUploader();
   const silentLogger = pino({ level: 'silent' });
 
-  // 1. Subir Sticker WebP (con sound-sha256 en EXIF) sin cifrado
   const stickerPrep = await prepMedia(
     { sticker: webpBuffer },
     {
@@ -441,7 +566,6 @@ async function publishNativeSoundStickerToChannel(
     }
   );
 
-  // 2. Subir Audio OGG/Opus sin cifrado (mimetype obligatorio: audio/ogg; codecs=opus)
   const audioPrep = await prepMedia(
     {
       audio: oggBuffer,
@@ -473,10 +597,9 @@ async function publishNativeSoundStickerToChannel(
     fileLength: audioPrep.audioMessage.fileLength,
     mimetype: 'audio/ogg; codecs=opus',
     ptt: false,
-    seconds: Math.max(1, Math.round(Number(durationSec) || 10))
+    seconds: Math.max(1, Math.round(Number(durationSec) || 5))
   };
 
-  // 3. Enviar en una sola burbuja nativa audioStickerMessage (campo 134)
   const wirePure134 = buildNativeSoundStickerWireBytes(
     proto,
     stickerMessageObj,
@@ -976,18 +1099,33 @@ async function startWhatsAppBot(usePairingCode = false, forceClean = false) {
 }
 
 // =====================================================
-// ESTADO DEL BOT
+// ESTADO DEL BOT Y CUOTA DIARIA
 // =====================================================
 
-app.get('/health', (req, res) => {
+app.get('/health', async (req, res) => {
+  const isCreator = isCreatorRequest(req);
+  let remainingToday = null;
+
+  if (!isCreator) {
+    try {
+      const usage = await getUserDailyUsage(req);
+      remainingToday = usage.remaining;
+    } catch (_) {
+      remainingToday = DAILY_USER_LIMIT;
+    }
+  }
+
   res.json({
     ok: true,
     botConnected,
     channelConfigured: Boolean(RAW_CHANNEL),
-    channelUrl: RAW_CHANNEL.startsWith('http') ? RAW_CHANNEL : '',
+    channelUrl: getPublicChannelUrl(),
     qrDataUrl: lastQrDataUrl,
     pairingCode: lastPairingCode,
-    statusMessage
+    statusMessage,
+    isCreator,
+    dailyLimit: DAILY_USER_LIMIT,
+    remainingToday
   });
 });
 
@@ -1197,14 +1335,30 @@ app.post(
         });
       }
 
+      const isCreator = isCreatorRequest(req);
+      if (!isCreator) {
+        const usage = await getUserDailyUsage(req);
+        if (usage.count >= DAILY_USER_LIMIT) {
+          return res.status(429).json({
+            error: `Has alcanzado el límite diario de ${DAILY_USER_LIMIT} stickers. Vuelve mañana para crear más.`
+          });
+        }
+      }
+
       const previewId = String(req.body.previewId || '').trim();
       const rawUrl = String(req.body.url || '').trim();
       const hasUrl = Boolean(rawUrl);
       const hasPreview = /^[a-f0-9]{12}$/.test(previewId);
 
-      const startSec = Math.max(0, Number(req.body.startSec) || 0);
-      const audioStartSec = Math.max(0, Number(req.body.audioStartSec) || 0);
-      const requestedDuration = Number(req.body.durationSec) || 5;
+      const startSec = Math.max(0, parseFloat(req.body.startSec) || 0);
+      const audioStartSec = Math.max(0, parseFloat(req.body.audioStartSec) || 0);
+      const requestedDuration = parseFloat(req.body.durationSec) || 5;
+
+      const cropOptions = {
+        zoom: parseFloat(req.body.zoom) || 1,
+        panX: req.body.panX !== undefined ? parseFloat(req.body.panX) : 0.5,
+        panY: req.body.panY !== undefined ? parseFloat(req.body.panY) : 0.5
+      };
 
       const uploadedCount =
         Number(Boolean(videoFile)) +
@@ -1260,7 +1414,6 @@ app.post(
 
         finalDuration = Math.min(10, Math.max(1, requestedDuration));
 
-        // 1. Extraer primero el audio OGG/Opus para calcular sound-sha256
         oggBuffer = await extractAudioClipOgg(
           audioFile.path,
           outOgg,
@@ -1272,11 +1425,11 @@ app.post(
           .update(oggBuffer)
           .digest('base64');
 
-        // 2. Generar sticker WebP con sound-sha256 en el EXIF
         webpBuffer = await createStaticStickerFromImage(
           imageFile.path,
           outWebp,
-          soundSha256
+          soundSha256,
+          cropOptions
         );
       } else {
         let rawVideoPath = null;
@@ -1318,7 +1471,6 @@ app.post(
         finalDuration = Math.min(10, Math.max(1, requestedDuration));
         isAnimated = true;
 
-        // 1. Extraer primero el audio OGG/Opus para calcular sound-sha256
         oggBuffer = await extractAudioClipOgg(
           audioFile ? audioFile.path : rawVideoPath,
           outOgg,
@@ -1330,13 +1482,13 @@ app.post(
           .update(oggBuffer)
           .digest('base64');
 
-        // 2. Generar sticker animado WebP (hasta 10s) con sound-sha256 en el EXIF
         webpBuffer = await createAnimatedStickerFromVideo(
           rawVideoPath,
           outWebp,
           startSec,
           finalDuration,
-          soundSha256
+          soundSha256,
+          cropOptions
         );
       }
 
@@ -1353,11 +1505,20 @@ app.post(
       sendQueue = publication.catch(() => {});
       const result = await publication;
 
+      let remainingToday = null;
+      if (!isCreator) {
+        const updated = await incrementUserDailyUsage(req);
+        remainingToday = updated.remaining;
+      }
+
       return res.json({
         ok: true,
-        message: `Sticker con sonido nativo (${finalDuration}s) publicado en el canal.`,
+        message: `Sticker con sonido (${finalDuration}s) publicado en el canal.`,
         messageId: result.messageId,
-        channelUrl: RAW_CHANNEL.startsWith('http') ? RAW_CHANNEL : ''
+        channelUrl: getPublicChannelUrl(),
+        isCreator,
+        dailyLimit: DAILY_USER_LIMIT,
+        remainingToday
       });
     } catch (error) {
       console.error('ERROR PUBLICANDO:', error.stack || error.message);
