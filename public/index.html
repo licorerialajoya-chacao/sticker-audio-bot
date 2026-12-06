@@ -1,139 +1,648 @@
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Stickers con Audio al Canal</title>
+
   <style>
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: #0b1120; color: #f8fafc; display: flex; justify-content: center; align-items: center; min-height: 100vh; padding: 16px; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 18px; max-width: 440px; width: 100%; padding: 24px; box-shadow: 0 15px 35px rgba(0,0,0,0.45); }
-    .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
-    h1 { font-size: 1.25rem; margin: 0; }
-    .badge { font-size: 0.78rem; padding: 4px 10px; border-radius: 999px; font-weight: 700; background: #334155; color: #cbd5e1; }
-    .badge.on { background: #14532d; color: #4ade80; }
-    label { display: block; font-size: 0.88rem; color: #cbd5e1; margin-bottom: 6px; font-weight: 600; }
-    input[type="file"] { width: 100%; background: #0f172a; border: 1px solid #334155; color: #f8fafc; padding: 12px; border-radius: 10px; font-size: 0.95rem; margin-bottom: 14px; }
-    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
-    .tab { background: #0f172a; color: #94a3b8; border: 1px solid #334155; padding: 10px; border-radius: 10px; font-weight: 600; cursor: pointer; }
-    .tab.active { background: #22c55e; color: #052e16; border-color: #22c55e; }
-    .btn-send { width: 100%; background: #22c55e; color: #052e16; border: none; padding: 14px; border-radius: 12px; font-size: 1rem; font-weight: 800; cursor: pointer; margin-top: 4px; }
-    .btn-send:disabled { opacity: 0.55; cursor: not-allowed; }
-    .msg { margin-top: 14px; padding: 14px; border-radius: 12px; font-size: 0.92rem; font-weight: 600; display: none; text-align: center; }
-    .msg.ok { display: block; background: #14532d; color: #86efac; border: 1px solid #16a34a; }
-    .msg.err { display: block; background: #450a0a; color: #fca5a5; border: 1px solid #dc2626; }
-    .btn-ch { display: inline-block; margin-top: 10px; background: #22c55e; color: #052e16; padding: 10px 18px; border-radius: 10px; text-decoration: none; font-weight: 800; }
+    * {
+      box-sizing: border-box;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      background: #0b1120;
+      color: #f8fafc;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 18px;
+      max-width: 460px;
+      width: 100%;
+      padding: 24px;
+      box-shadow: 0 15px 35px rgba(0,0,0,0.45);
+    }
+
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      gap: 10px;
+    }
+
+    h1 {
+      font-size: 1.25rem;
+      margin: 0;
+    }
+
+    .badge {
+      font-size: 0.78rem;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-weight: 700;
+      background: #334155;
+      color: #cbd5e1;
+      white-space: nowrap;
+    }
+
+    .badge.on {
+      background: #14532d;
+      color: #4ade80;
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+
+    .tab {
+      background: #0f172a;
+      color: #94a3b8;
+      border: 1px solid #334155;
+      padding: 11px 5px;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .tab.active {
+      background: #22c55e;
+      color: #052e16;
+      border-color: #22c55e;
+    }
+
+    .section {
+      margin-bottom: 17px;
+    }
+
+    label {
+      display: block;
+      font-size: 0.88rem;
+      color: #cbd5e1;
+      margin-bottom: 7px;
+      font-weight: 600;
+    }
+
+    input[type="file"],
+    input[type="url"] {
+      width: 100%;
+      background: #0f172a;
+      border: 1px solid #334155;
+      color: #f8fafc;
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      margin-bottom: 5px;
+    }
+
+    input[type="file"] {
+      cursor: pointer;
+    }
+
+    input:focus {
+      outline: 2px solid #22c55e;
+      border-color: #22c55e;
+    }
+
+    .separator {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: #64748b;
+      font-size: 0.8rem;
+      margin: 14px 0;
+    }
+
+    .separator::before,
+    .separator::after {
+      content: "";
+      height: 1px;
+      background: #475569;
+      flex: 1;
+    }
+
+    .hint {
+      color: #94a3b8;
+      font-size: 0.78rem;
+      line-height: 1.5;
+      margin-top: 6px;
+    }
+
+    .btn-send {
+      width: 100%;
+      background: #22c55e;
+      color: #052e16;
+      border: none;
+      padding: 15px;
+      border-radius: 12px;
+      font-size: 1rem;
+      font-weight: 800;
+      cursor: pointer;
+      margin-top: 8px;
+    }
+
+    .btn-send:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .msg {
+      margin-top: 15px;
+      padding: 14px;
+      border-radius: 12px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      display: none;
+      text-align: center;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    .msg.ok {
+      display: block;
+      background: #14532d;
+      color: #86efac;
+      border: 1px solid #16a34a;
+    }
+
+    .msg.err {
+      display: block;
+      background: #450a0a;
+      color: #fca5a5;
+      border: 1px solid #dc2626;
+    }
+
+    .msg.loading {
+      display: block;
+      background: #172554;
+      color: #bfdbfe;
+      border: 1px solid #2563eb;
+    }
+
+    .btn-ch {
+      display: inline-block;
+      margin-top: 12px;
+      background: #22c55e;
+      color: #052e16;
+      padding: 10px 18px;
+      border-radius: 10px;
+      text-decoration: none;
+      font-weight: 800;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .footer {
+      margin-top: 18px;
+      color: #64748b;
+      font-size: 0.75rem;
+      text-align: center;
+    }
   </style>
 </head>
+
 <body>
-  <div class="card">
-    <div class="top">
-      <h1>Sticker con Audio</h1>
-      <span id="botStatus" class="badge">Verificando...</span>
-    </div>
 
-    <div class="tabs">
-      <button type="button" class="tab active" id="tabVideo" onclick="setMode('video')">Video con sonido</button>
-      <button type="button" class="tab" id="tabCombo" onclick="setMode('combo')">Foto + Audio</button>
-    </div>
+<div class="card">
 
-    <div id="boxVideo">
-      <label for="videoFile">Sube un video corto (máx. 5 seg)</label>
-      <input type="file" id="videoFile" accept="video/*" />
-    </div>
-
-    <div id="boxCombo" style="display:none;">
-      <label for="imageFile">Imagen o foto</label>
-      <input type="file" id="imageFile" accept="image/*" />
-      <label for="audioFile">Audio o nota de voz (máx. 5 seg)</label>
-      <input type="file" id="audioFile" accept="audio/*" />
-    </div>
-
-    <button type="button" class="btn-send" id="sendBtn" onclick="publicarSticker()">
-      Convertir y Publicar en el Canal
-    </button>
-
-    <div id="resultMsg" class="msg"></div>
+  <div class="top">
+    <h1>Sticker con Audio</h1>
+    <span id="botStatus" class="badge">Verificando...</span>
   </div>
 
-  <script>
-    let mode = 'video';
+  <div class="tabs">
+    <button type="button" class="tab active"
+      id="tabVideo" onclick="setMode('video')">
+      Video / URL
+    </button>
 
-    function setMode(m) {
-      mode = m;
-      document.getElementById('tabVideo').classList.toggle('active', m === 'video');
-      document.getElementById('tabCombo').classList.toggle('active', m === 'combo');
-      document.getElementById('boxVideo').style.display = m === 'video' ? 'block' : 'none';
-      document.getElementById('boxCombo').style.display = m === 'combo' ? 'block' : 'none';
-    }
+    <button type="button" class="tab"
+      id="tabCombo" onclick="setMode('combo')">
+      Foto + Audio
+    </button>
+  </div>
 
-    async function checkBot() {
-      try {
-        const r = await fetch('/health');
-        const d = await r.json();
-        const badge = document.getElementById('botStatus');
-        if (d.botConnected) {
-          badge.textContent = 'Bot conectado';
-          badge.classList.add('on');
-        } else {
-          badge.textContent = 'Conectando...';
-          badge.classList.remove('on');
-        }
-      } catch (_) {}
-    }
-    checkBot();
-    setInterval(checkBot, 5000);
+  <!-- VIDEO O URL -->
 
-    async function publicarSticker() {
-      const msg = document.getElementById('resultMsg');
-      const btn = document.getElementById('sendBtn');
+  <div id="boxVideo">
 
-      msg.className = 'msg';
-      msg.style.display = 'none';
-      msg.innerHTML = '';
+    <div class="section">
+      <label for="videoUrl">
+        Pegar URL del video con audio
+      </label>
 
-      const fd = new FormData();
+      <input
+        type="url"
+        id="videoUrl"
+        placeholder="https://..."
+        autocomplete="url"
+      />
 
-      if (mode === 'video') {
-        const v = document.getElementById('videoFile').files[0];
-        if (!v) {
-          msg.textContent = 'Selecciona un video primero.';
-          msg.className = 'msg err';
-          return;
-        }
-        fd.append('video', v);
+      <div class="hint">
+        Pega el enlace de un video público compatible.
+      </div>
+    </div>
+
+    <div class="separator">O SUBIR DESDE TU GALERÍA</div>
+
+    <div class="section">
+      <label for="videoFile">
+        Seleccionar video de tu dispositivo
+      </label>
+
+      <input
+        type="file"
+        id="videoFile"
+        accept="video/*"
+      />
+
+      <div class="hint">
+        Selecciona un video que contenga audio.
+        Tamaño máximo: 20 MB.
+      </div>
+    </div>
+
+  </div>
+
+  <!-- FOTO + AUDIO -->
+
+  <div id="boxCombo" class="hidden">
+
+    <div class="section">
+      <label for="imageFile">Seleccionar imagen o foto</label>
+
+      <input
+        type="file"
+        id="imageFile"
+        accept="image/*"
+      />
+    </div>
+
+    <div class="section">
+      <label for="audioFile">Seleccionar audio</label>
+
+      <input
+        type="file"
+        id="audioFile"
+        accept="audio/*"
+      />
+
+      <div class="hint">
+        El audio se procesa con una duración máxima de 5 segundos.
+      </div>
+    </div>
+
+  </div>
+
+  <button
+    type="button"
+    class="btn-send"
+    id="sendBtn"
+    onclick="publicarSticker()"
+  >
+    Convertir y Publicar en el Canal
+  </button>
+
+  <div id="resultMsg" class="msg"></div>
+
+  <div class="footer">
+    Publicación mediante tu bot de WhatsApp
+  </div>
+
+</div>
+
+<script>
+
+  let mode = 'video';
+  let botIsConnected = false;
+  let isSending = false;
+
+  const $ = (id) => document.getElementById(id);
+
+  function setMode(m) {
+
+    if (isSending) return;
+
+    mode = m;
+
+    $('tabVideo').classList.toggle('active', m === 'video');
+    $('tabCombo').classList.toggle('active', m === 'combo');
+
+    $('boxVideo').classList.toggle('hidden', m !== 'video');
+    $('boxCombo').classList.toggle('hidden', m !== 'combo');
+
+    clearMessage();
+  }
+
+  function showMessage(message, type) {
+
+    const msg = $('resultMsg');
+
+    msg.textContent = message;
+    msg.className = 'msg ' + type;
+    msg.style.display = 'block';
+  }
+
+  function clearMessage() {
+
+    const msg = $('resultMsg');
+
+    msg.textContent = '';
+    msg.className = 'msg';
+    msg.style.display = 'none';
+  }
+
+  async function checkBot() {
+
+    try {
+
+      const r = await fetch('/health', {
+        cache: 'no-store'
+      });
+
+      if (!r.ok) throw new Error('Error de conexión');
+
+      const d = await r.json();
+
+      botIsConnected = Boolean(d.botConnected);
+
+      const badge = $('botStatus');
+
+      if (botIsConnected) {
+
+        badge.textContent = 'Bot conectado';
+        badge.classList.add('on');
+
       } else {
-        const img = document.getElementById('imageFile').files[0];
-        const aud = document.getElementById('audioFile').files[0];
-        if (!img || !aud) {
-          msg.textContent = 'Selecciona tanto la imagen como el audio.';
-          msg.className = 'msg err';
+
+        badge.textContent = 'Bot desconectado';
+        badge.classList.remove('on');
+
+      }
+
+    } catch (_) {
+
+      botIsConnected = false;
+
+      $('botStatus').textContent = 'Sin conexión';
+      $('botStatus').classList.remove('on');
+
+    }
+  }
+
+  checkBot();
+  setInterval(checkBot, 5000);
+
+  async function publicarSticker() {
+
+    if (isSending) return;
+
+    clearMessage();
+
+    if (!botIsConnected) {
+      showMessage(
+        'El bot todavía no está conectado a WhatsApp.',
+        'err'
+      );
+      return;
+    }
+
+    const fd = new FormData();
+
+    if (mode === 'video') {
+
+      const url = $('videoUrl').value.trim();
+      const video = $('videoFile').files[0];
+
+      if (url && video) {
+
+        showMessage(
+          'Utiliza solamente una opción: URL o video de galería.',
+          'err'
+        );
+
+        return;
+      }
+
+      if (!url && !video) {
+
+        showMessage(
+          'Pega una URL o selecciona un video de tu dispositivo.',
+          'err'
+        );
+
+        return;
+      }
+
+      if (url) {
+
+        try {
+
+          const parsed = new URL(url);
+
+          if (!['http:', 'https:'].includes(parsed.protocol)) {
+            throw new Error();
+          }
+
+        } catch (_) {
+
+          showMessage(
+            'Introduce una dirección URL válida.',
+            'err'
+          );
+
           return;
         }
-        fd.append('image', img);
-        fd.append('audio', aud);
+
+        fd.append('url', url);
+
+      } else {
+
+        if (!video.type.startsWith('video/')) {
+
+          showMessage(
+            'El archivo seleccionado no parece ser un video.',
+            'err'
+          );
+
+          return;
+        }
+
+        if (video.size > 20 * 1024 * 1024) {
+
+          showMessage(
+            'El video supera el límite de 20 MB.',
+            'err'
+          );
+
+          return;
+        }
+
+        fd.append('video', video);
+
       }
 
-      btn.disabled = true;
-      btn.textContent = 'Convirtiendo y publicando en el canal...';
+    } else {
+
+      const img = $('imageFile').files[0];
+      const aud = $('audioFile').files[0];
+
+      if (!img || !aud) {
+
+        showMessage(
+          'Selecciona tanto una imagen como un audio.',
+          'err'
+        );
+
+        return;
+      }
+
+      if (!img.type.startsWith('image/') ||
+          !aud.type.startsWith('audio/')) {
+
+        showMessage(
+          'Comprueba que los archivos sean una imagen y un audio.',
+          'err'
+        );
+
+        return;
+      }
+
+      if (img.size > 20 * 1024 * 1024 ||
+          aud.size > 20 * 1024 * 1024) {
+
+        showMessage(
+          'Los archivos no pueden superar los 20 MB.',
+          'err'
+        );
+
+        return;
+      }
+
+      fd.append('image', img);
+      fd.append('audio', aud);
+
+    }
+
+    isSending = true;
+
+    const btn = $('sendBtn');
+
+    btn.disabled = true;
+    btn.textContent = 'Procesando video y audio...';
+
+    showMessage(
+      'Procesando. Espera mientras se realiza la conversión y publicación...',
+      'loading'
+    );
+
+    try {
+
+      const controller = new AbortController();
+
+      const timeout = setTimeout(
+        () => controller.abort(),
+        180000
+      );
+
+      let res;
 
       try {
-        const res = await fetch('/api/create', { method: 'POST', body: fd });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          throw new Error(data.error || 'Error publicando en el canal.');
-        }
-        msg.innerHTML = '¡Publicado en el canal!' +
-          (data.channelUrl ? '<br><a class="btn-ch" href="' + data.channelUrl + '" target="_blank">Abrir Canal de WhatsApp</a>' : '');
-        msg.className = 'msg ok';
-      } catch (err) {
-        msg.textContent = err.message;
-        msg.className = 'msg err';
+
+        res = await fetch('/api/create', {
+          method: 'POST',
+          body: fd,
+          signal: controller.signal
+        });
+
       } finally {
-        btn.disabled = false;
-        btn.textContent = 'Convertir y Publicar en el Canal';
+
+        clearTimeout(timeout);
+
       }
+
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data.ok) {
+
+        throw new Error(
+          data.error || 'No se pudo publicar el contenido.'
+        );
+
+      }
+
+      clearMessage();
+
+      const msg = $('resultMsg');
+
+      msg.className = 'msg ok';
+      msg.style.display = 'block';
+
+      const title = document.createElement('div');
+      title.textContent = '¡Contenido publicado en el canal!';
+      msg.appendChild(title);
+
+      const detail = document.createElement('p');
+      detail.textContent = data.message ||
+        'El servidor terminó la publicación.';
+      msg.appendChild(detail);
+
+      if (data.channelUrl) {
+
+        const link = document.createElement('a');
+
+        link.className = 'btn-ch';
+        link.href = data.channelUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = 'Abrir Canal de WhatsApp';
+
+        msg.appendChild(link);
+
+      }
+
+      $('videoUrl').value = '';
+      $('videoFile').value = '';
+      $('imageFile').value = '';
+      $('audioFile').value = '';
+
+    } catch (err) {
+
+      const message = err.name === 'AbortError'
+        ? 'La solicitud tardó demasiado. Comprueba el estado del canal antes de volver a enviar.'
+        : err.message;
+
+      showMessage(message, 'err');
+
+    } finally {
+
+      isSending = false;
+
+      btn.disabled = false;
+      btn.textContent = 'Convertir y Publicar en el Canal';
+
+      checkBot();
+
     }
-  </script>
+
+  }
+
+</script>
+
 </body>
 </html>
