@@ -140,7 +140,6 @@ async function createAnimatedStickerFromVideo(inputPath, outputWebp, startSec, d
   const safeStart = Math.max(0, Number(startSec) || 0);
   const safeDuration = Math.min(5, Math.max(1, Number(durationSec) || 5));
 
-  // compression_level 2 mantiene el uso de RAM por debajo de 80 MB en Render
   const buildArgs = (fps, quality) => {
     const args = ['-y', '-threads', '1'];
     if (safeStart > 0) {
@@ -169,7 +168,6 @@ async function createAnimatedStickerFromVideo(inputPath, outputWebp, startSec, d
     throw new Error('No se pudo generar el sticker animado desde el video.');
   }
 
-  // WhatsApp descarta stickers animados mayores a 500 KB
   if (fs.statSync(outputWebp).size > 480 * 1024) {
     await runFFmpeg(buildArgs(6, 30));
   }
@@ -228,10 +226,10 @@ async function extractAudioClipOgg(inputPath, outputOgg, startSec, durationSec) 
 }
 
 // =====================================================
-// PUBLICACIÓN NATIVA EN EL CANAL (@newsletter) CON VERIFICACIÓN REAL
+// PUBLICACIÓN SIN CIFRADO EN CANAL (@newsletter)
 // =====================================================
 
-function waitForNewsletterServerAck(messageId, timeoutMs = 15000) {
+function waitForNewsletterServerAck(messageId, timeoutMs = 15000, label = 'mensaje') {
   return new Promise((resolve, reject) => {
     if (!sock?.ws || !messageId) {
       return resolve(null);
@@ -241,7 +239,7 @@ function waitForNewsletterServerAck(messageId, timeoutMs = 15000) {
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
-      sock?.ws?.off?.('CB:ack,class:message', onAck);
+      sock?.ws?.removeListener?.('CB:ack,class:message', onAck);
       resolve(null);
     }, timeoutMs);
 
@@ -252,12 +250,12 @@ function waitForNewsletterServerAck(messageId, timeoutMs = 15000) {
 
       settled = true;
       clearTimeout(timer);
-      sock?.ws?.off?.('CB:ack,class:message', onAck);
+      sock?.ws?.removeListener?.('CB:ack,class:message', onAck);
 
       if (attrs.error) {
         return reject(
           new Error(
-            `WhatsApp rechazó la publicación en el canal (código ${attrs.error}).`
+            `WhatsApp rechazó el ${label} en el canal (código ${attrs.error}).`
           )
         );
       }
@@ -269,47 +267,122 @@ function waitForNewsletterServerAck(messageId, timeoutMs = 15000) {
   });
 }
 
+async function uploadNewsletterSticker(webpBuffer, isAnimated) {
+  const baileys = await getBaileys();
+  const prepMedia =
+    baileys.prepareWAMessageMedia ||
+    baileys.default?.prepareWAMessageMedia;
+
+  let uploaded;
+  try {
+    const res = await prepMedia(
+      { sticker: webpBuffer },
+      { upload: sock.waUploadToServer, newsletter: true }
+    );
+    uploaded = res.stickerMessage;
+  } catch (_) {
+    const res = await prepMedia(
+      { image: webpBuffer },
+      { upload: sock.waUploadToServer, newsletter: true }
+    );
+    uploaded = res.imageMessage;
+  }
+
+  return {
+    url: uploaded.url,
+    directPath: uploaded.directPath,
+    fileSha256: uploaded.fileSha256,
+    fileLength: uploaded.fileLength,
+    mimetype: 'image/webp',
+    width: 512,
+    height: 512,
+    isAnimated: Boolean(isAnimated),
+    isAvatar: false,
+    isAiSticker: false,
+    isLottie: false
+  };
+}
+
+async function uploadNewsletterAudio(oggBuffer, durationSec) {
+  const baileys = await getBaileys();
+  const prepMedia =
+    baileys.prepareWAMessageMedia ||
+    baileys.default?.prepareWAMessageMedia;
+
+  const res = await prepMedia(
+    {
+      audio: oggBuffer,
+      mimetype: 'audio/ogg; codecs=opus',
+      ptt: true
+    },
+    { upload: sock.waUploadToServer, newsletter: true }
+  );
+  const uploaded = res.audioMessage;
+
+  return {
+    url: uploaded.url,
+    directPath: uploaded.directPath,
+    fileSha256: uploaded.fileSha256,
+    fileLength: uploaded.fileLength,
+    mimetype: 'audio/ogg; codecs=opus',
+    ptt: true,
+    seconds: Math.max(1, Math.round(Number(durationSec) || 5))
+  };
+}
+
+async function relayNewsletterMessage(channelJid, contentObj, label) {
+  const baileys = await getBaileys();
+  const genMsg =
+    baileys.generateWAMessageFromContent ||
+    baileys.default?.generateWAMessageFromContent;
+
+  const msg = genMsg(channelJid, contentObj, {
+    userJid: sock.user.id
+  });
+
+  if (msg.message && msg.message.messageContextInfo) {
+    delete msg.message.messageContextInfo;
+  }
+
+  const ackPromise = waitForNewsletterServerAck(msg.key.id, 15000, label);
+  await sock.relayMessage(channelJid, msg.message, {
+    messageId: msg.key.id
+  });
+  const serverId = await ackPromise;
+  return { messageId: msg.key.id, serverId };
+}
+
 async function publishToChannel(channelJid, webpBuffer, oggBuffer, isAnimated, durationSec) {
   if (!sock || !botConnected) {
     throw new Error('El bot perdió la conexión con WhatsApp.');
   }
 
-  // 1. Publicar Sticker en formato nativo de canal (@newsletter)
-  const stickerMsg = await sock.sendMessage(channelJid, {
-    sticker: webpBuffer,
-    isAnimated: Boolean(isAnimated),
-    width: 512,
-    height: 512
-  });
-
-  const stickerMsgId = stickerMsg?.key?.id;
-  const stickerServerId = await waitForNewsletterServerAck(stickerMsgId, 12000);
+  const stickerMessage = await uploadNewsletterSticker(webpBuffer, isAnimated);
+  const stickerRes = await relayNewsletterMessage(
+    channelJid,
+    { stickerMessage },
+    'sticker'
+  );
 
   await new Promise(r => setTimeout(r, 900));
 
-  // 2. Publicar Audio OGG Opus justo debajo en el canal
-  const audioMsg = await sock.sendMessage(channelJid, {
-    audio: oggBuffer,
-    mimetype: 'audio/ogg; codecs=opus',
-    ptt: true,
-    seconds: Math.max(1, Math.round(Number(durationSec) || 5))
-  });
-
-  const audioMsgId = audioMsg?.key?.id;
-  const audioServerId = await waitForNewsletterServerAck(audioMsgId, 12000);
+  const audioMessage = await uploadNewsletterAudio(oggBuffer, durationSec);
+  const audioRes = await relayNewsletterMessage(
+    channelJid,
+    { audioMessage },
+    'audio'
+  );
 
   console.log('Confirmado por WhatsApp en el canal:', {
     channelJid,
-    stickerMsgId,
-    stickerServerId,
-    audioMsgId,
-    audioServerId,
+    sticker: stickerRes,
+    audio: audioRes,
     webpBytes: webpBuffer.length,
     audioBytes: oggBuffer.length
   });
 
   return {
-    messageId: stickerServerId || stickerMsgId || audioMsgId || 'ok'
+    messageId: stickerRes.serverId || stickerRes.messageId || audioRes.messageId || 'ok'
   };
 }
 
@@ -1083,7 +1156,6 @@ app.post(
         finalDuration = Math.min(5, Math.max(1, requestedDuration));
         isAnimated = true;
 
-        // 1. Generar sticker animado WebP desde la escena seleccionada (baja RAM)
         webpBuffer = await createAnimatedStickerFromVideo(
           rawVideoPath,
           outWebp,
@@ -1091,7 +1163,6 @@ app.post(
           finalDuration
         );
 
-        // 2. Extraer audio OGG Opus desde el video o desde el audio subido
         if (audioFile) {
           const audioStartSec = Math.max(0, Number(req.body.audioStartSec) || 0);
           oggBuffer = await extractAudioClipOgg(
