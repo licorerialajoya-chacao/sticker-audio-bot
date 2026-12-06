@@ -57,43 +57,6 @@ setInterval(() => {
 }, 5 * 60 * 1000);
 
 // =====================================================
-// METADATOS EXIF PARA STICKER DE WHATSAPP
-// =====================================================
-
-function addStickerExif(webpBuffer, packName, publisher, emojis = ['🔊']) {
-  const json = JSON.stringify({
-    'sticker-pack-id': crypto.randomBytes(16).toString('hex'),
-    'sticker-pack-name': packName,
-    'sticker-pack-publisher': publisher,
-    emojis
-  });
-
-  const exifAttr = Buffer.from([
-    0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00,
-    0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x16, 0x00, 0x00, 0x00
-  ]);
-  const jsonBuf = Buffer.from(json, 'utf8');
-  const exifPayload = Buffer.concat([exifAttr, jsonBuf]);
-  exifPayload.writeUInt32LE(jsonBuf.length, 14);
-
-  const padMain = webpBuffer.length % 2 === 1 ? Buffer.from([0x00]) : Buffer.alloc(0);
-  const chunkHeader = Buffer.alloc(8);
-  chunkHeader.write('EXIF', 0, 4, 'ascii');
-  chunkHeader.writeUInt32LE(exifPayload.length, 4);
-  const padExif = exifPayload.length % 2 === 1 ? Buffer.from([0x00]) : Buffer.alloc(0);
-
-  const result = Buffer.concat([webpBuffer, padMain, chunkHeader, exifPayload, padExif]);
-  result.writeUInt32LE(result.length - 8, 4);
-
-  if (result.length > 20 && result.toString('ascii', 12, 16) === 'VP8X') {
-    result[20] |= 0x08;
-  }
-
-  return result;
-}
-
-// =====================================================
 // COMANDOS DEL SISTEMA Y CONVERSIÓN FFMPEG (BAJA RAM)
 // =====================================================
 
@@ -136,65 +99,44 @@ function cleanupFiles(files) {
   }
 }
 
-async function createAnimatedStickerFromVideo(inputPath, outputWebp, startSec, durationSec) {
-  const safeStart = Math.max(0, Number(startSec) || 0);
-  const safeDuration = Math.min(5, Math.max(1, Number(durationSec) || 5));
-
-  const buildArgs = (fps, quality) => {
-    const args = ['-y', '-threads', '1'];
-    if (safeStart > 0) {
-      args.push('-ss', safeStart.toFixed(2));
-    }
-    args.push(
-      '-i', inputPath,
-      '-t', safeDuration.toFixed(2),
-      '-an',
-      '-vf', `fps=${fps},scale=512:512:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=512:512`,
-      '-vcodec', 'libwebp',
-      '-lossless', '0',
-      '-compression_level', '2',
-      '-q:v', String(quality),
-      '-loop', '0',
-      '-preset', 'default',
-      '-vsync', '0',
-      outputWebp
-    );
-    return args;
-  };
-
-  await runFFmpeg(buildArgs(8, 45));
-
-  if (!fs.existsSync(outputWebp) || fs.statSync(outputWebp).size === 0) {
-    throw new Error('No se pudo generar el sticker animado desde el video.');
-  }
-
-  if (fs.statSync(outputWebp).size > 480 * 1024) {
-    await runFFmpeg(buildArgs(6, 30));
-  }
-
-  const rawWebp = fs.readFileSync(outputWebp);
-  return addStickerExif(rawWebp, 'STICKER AUDIOS 26', 'STICKER AUDIOS 26', ['🔊']);
-}
-
-async function createStaticStickerFromImage(inputPath, outputWebp) {
+async function createSquareJpegFromImage(inputPath, outputJpg) {
   await runFFmpeg([
     '-y',
     '-threads', '1',
     '-i', inputPath,
     '-vf', 'scale=512:512:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=512:512',
-    '-vcodec', 'libwebp',
-    '-lossless', '0',
-    '-compression_level', '3',
-    '-q:v', '75',
-    outputWebp
+    '-q:v', '4',
+    outputJpg
   ]);
 
-  if (!fs.existsSync(outputWebp) || fs.statSync(outputWebp).size === 0) {
-    throw new Error('No se pudo convertir la imagen a sticker.');
+  if (!fs.existsSync(outputJpg) || fs.statSync(outputJpg).size === 0) {
+    throw new Error('No se pudo procesar la imagen cuadrada.');
   }
 
-  const rawWebp = fs.readFileSync(outputWebp);
-  return addStickerExif(rawWebp, 'STICKER AUDIOS 26', 'STICKER AUDIOS 26', ['🔊']);
+  return fs.readFileSync(outputJpg);
+}
+
+async function createSquareThumbFromVideo(inputPath, outputJpg, startSec) {
+  const safeStart = Math.max(0, Number(startSec) || 0);
+  const args = ['-y', '-threads', '1'];
+  if (safeStart > 0) {
+    args.push('-ss', safeStart.toFixed(2));
+  }
+  args.push(
+    '-i', inputPath,
+    '-frames:v', '1',
+    '-vf', 'scale=512:512:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=512:512',
+    '-q:v', '5',
+    outputJpg
+  );
+
+  await runFFmpeg(args);
+
+  if (!fs.existsSync(outputJpg) || fs.statSync(outputJpg).size === 0) {
+    throw new Error('No se pudo extraer la portada del video.');
+  }
+
+  return fs.readFileSync(outputJpg);
 }
 
 async function extractAudioClipOgg(inputPath, outputOgg, startSec, durationSec) {
@@ -225,35 +167,15 @@ async function extractAudioClipOgg(inputPath, outputOgg, startSec, durationSec) 
   return fs.readFileSync(outputOgg);
 }
 
-async function createFallbackSquareMp4(
-  { videoPath, imagePath, audioPath, startSec, audioStartSec, durationSec },
+async function createSquareMp4Clip(
+  { videoPath, audioPath, startSec, audioStartSec, durationSec },
   outputMp4
 ) {
-  const safeDuration = Math.min(10, Math.max(1, Number(durationSec) || 5));
+  const safeDuration = Math.min(5, Math.max(1, Number(durationSec) || 5));
   const safeStart = Math.max(0, Number(startSec) || 0);
   const safeAudioStart = Math.max(0, Number(audioStartSec) || 0);
 
-  if (imagePath) {
-    const args = ['-y', '-threads', '1', '-loop', '1', '-framerate', '10', '-i', imagePath];
-    if (safeAudioStart > 0) args.push('-ss', safeAudioStart.toFixed(2));
-    args.push(
-      '-i', audioPath,
-      '-t', safeDuration.toFixed(2),
-      '-vf', 'scale=512:512:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=512:512,format=yuv420p',
-      '-c:v', 'libx264',
-      '-preset', 'ultrafast',
-      '-tune', 'stillimage',
-      '-crf', '26',
-      '-c:a', 'aac',
-      '-b:a', '96k',
-      '-ar', '44100',
-      '-ac', '1',
-      '-shortest',
-      '-movflags', '+faststart',
-      outputMp4
-    );
-    await runFFmpeg(args);
-  } else if (audioPath) {
+  if (audioPath) {
     const args = ['-y', '-threads', '1'];
     if (safeStart > 0) args.push('-ss', safeStart.toFixed(2));
     args.push('-i', videoPath);
@@ -297,14 +219,14 @@ async function createFallbackSquareMp4(
   }
 
   if (!fs.existsSync(outputMp4) || fs.statSync(outputMp4).size === 0) {
-    throw new Error('No se pudo generar el clip con audio.');
+    throw new Error('No se pudo generar el clip cuadrado con audio.');
   }
 
   return fs.readFileSync(outputMp4);
 }
 
 // =====================================================
-// PUBLICACIÓN SIN CIFRADO EN CANAL (@newsletter)
+// PUBLICACIÓN NATIVA EN CANAL (@newsletter) CON type="media"
 // =====================================================
 
 function waitForNewsletterServerAck(messageId, timeoutMs = 15000, label = 'mensaje') {
@@ -346,50 +268,50 @@ function waitForNewsletterServerAck(messageId, timeoutMs = 15000, label = 'mensa
 }
 
 function getNewsletterUploader() {
-  return (filePath, opts) => {
-    const fixedMediaType = opts.mediaType === 'sticker' ? 'image' : opts.mediaType;
-    return sock.waUploadToServer(filePath, {
+  return (filePath, opts) =>
+    sock.waUploadToServer(filePath, {
       ...opts,
-      mediaType: fixedMediaType,
       newsletter: true
     });
-  };
 }
 
-async function relayNewsletterMessage(channelJid, contentObj, label) {
+async function sendRawNewsletterMediaNode(channelJid, mediaType, messagePayload, label) {
   const baileys = await getBaileys();
-  const genMsg =
-    baileys.generateWAMessageFromContent ||
-    baileys.default?.generateWAMessageFromContent;
+  const proto = baileys.proto || baileys.default?.proto;
 
-  const msg = genMsg(channelJid, contentObj, {
-    userJid: sock.user.id
+  const msgId = '3EB0' + crypto.randomBytes(8).toString('hex').toUpperCase();
+  const encodedBytes = proto.Message.encode(messagePayload).finish();
+
+  const ackPromise = waitForNewsletterServerAck(msgId, 15000, label);
+
+  await sock.sendNode({
+    tag: 'message',
+    attrs: {
+      id: msgId,
+      type: 'media',
+      to: channelJid
+    },
+    content: [
+      {
+        tag: 'plaintext',
+        attrs: {
+          mediatype: mediaType
+        },
+        content: encodedBytes
+      }
+    ]
   });
 
-  if (msg.message && msg.message.messageContextInfo) {
-    delete msg.message.messageContextInfo;
-  }
-
-  const ackPromise = waitForNewsletterServerAck(msg.key.id, 15000, label);
-  await sock.relayMessage(channelJid, msg.message, {
-    messageId: msg.key.id
-  });
   const serverId = await ackPromise;
-  return { messageId: msg.key.id, serverId };
+  return { messageId: msgId, serverId };
 }
 
-async function publishToChannel(
+async function publishImageAndAudioToChannel(
   channelJid,
-  webpBuffer,
+  jpgBuffer,
   oggBuffer,
-  isAnimated,
-  durationSec,
-  buildFallbackMp4
+  durationSec
 ) {
-  if (!sock || !botConnected) {
-    throw new Error('El bot perdió la conexión con WhatsApp.');
-  }
-
   const baileys = await getBaileys();
   const prepMedia =
     baileys.prepareWAMessageMedia ||
@@ -397,116 +319,129 @@ async function publishToChannel(
   const newsletterUpload = getNewsletterUploader();
   const silentLogger = pino({ level: 'silent' });
 
-  try {
-    // 1. Subir Sticker sin cifrado (jid: channelJid + endpoint newsletter-image)
-    const stickerPrep = await prepMedia(
-      { sticker: webpBuffer },
-      {
-        jid: channelJid,
-        upload: newsletterUpload,
-        logger: silentLogger
+  // 1. Subir imagen cuadrada 512x512 sin cifrado
+  const imgPrep = await prepMedia(
+    { image: jpgBuffer },
+    {
+      jid: channelJid,
+      upload: newsletterUpload,
+      logger: silentLogger
+    }
+  );
+
+  const imgRes = await sendRawNewsletterMediaNode(
+    channelJid,
+    'image',
+    {
+      imageMessage: {
+        url: imgPrep.imageMessage.url,
+        directPath: imgPrep.imageMessage.directPath,
+        fileSha256: imgPrep.imageMessage.fileSha256,
+        fileLength: imgPrep.imageMessage.fileLength,
+        mimetype: 'image/jpeg',
+        width: 512,
+        height: 512
       }
-    );
+    },
+    'imagen'
+  );
 
-    const stickerMessage = {
-      ...stickerPrep.stickerMessage,
-      mimetype: 'image/webp',
-      width: 512,
-      height: 512,
-      isAnimated: Boolean(isAnimated)
-    };
+  await new Promise(r => setTimeout(r, 700));
 
-    const stickerRes = await relayNewsletterMessage(
-      channelJid,
-      { stickerMessage },
-      'sticker'
-    );
-
-    await new Promise(r => setTimeout(r, 800));
-
-    // 2. Subir Audio OGG Opus sin cifrado justo debajo en el canal
-    const audioPrep = await prepMedia(
-      {
-        audio: oggBuffer,
-        mimetype: 'audio/ogg; codecs=opus',
-        ptt: true
-      },
-      {
-        jid: channelJid,
-        upload: newsletterUpload,
-        logger: silentLogger
-      }
-    );
-
-    const audioMessage = {
-      ...audioPrep.audioMessage,
+  // 2. Subir audio OGG Opus sin cifrado justo debajo
+  const audPrep = await prepMedia(
+    {
+      audio: oggBuffer,
       mimetype: 'audio/ogg; codecs=opus',
-      ptt: true,
-      seconds: Math.max(1, Math.round(Number(durationSec) || 5))
-    };
+      ptt: true
+    },
+    {
+      jid: channelJid,
+      upload: newsletterUpload,
+      logger: silentLogger
+    }
+  );
 
-    const audioRes = await relayNewsletterMessage(
-      channelJid,
-      { audioMessage },
-      'audio'
-    );
-
-    console.log('Confirmado por WhatsApp en el canal (Sticker + Audio):', {
-      channelJid,
-      sticker: stickerRes,
-      audio: audioRes,
-      webpBytes: webpBuffer.length,
-      audioBytes: oggBuffer.length
-    });
-
-    return {
-      mode: 'sticker_audio',
-      messageId: stickerRes.serverId || stickerRes.messageId || audioRes.messageId || 'ok'
-    };
-  } catch (stickerErr) {
-    console.warn(
-      'El canal rechazó stickerMessage, publicando clip cuadrado 512x512 con audio:',
-      stickerErr.message
-    );
-
-    const mp4Buffer = await buildFallbackMp4();
-    const videoPrep = await prepMedia(
-      {
-        video: mp4Buffer,
-        mimetype: 'video/mp4'
-      },
-      {
-        jid: channelJid,
-        upload: newsletterUpload,
-        logger: silentLogger
+  const audRes = await sendRawNewsletterMediaNode(
+    channelJid,
+    'ptt',
+    {
+      audioMessage: {
+        url: audPrep.audioMessage.url,
+        directPath: audPrep.audioMessage.directPath,
+        fileSha256: audPrep.audioMessage.fileSha256,
+        fileLength: audPrep.audioMessage.fileLength,
+        mimetype: 'audio/ogg; codecs=opus',
+        ptt: true,
+        seconds: Math.max(1, Math.round(Number(durationSec) || 5))
       }
-    );
+    },
+    'audio'
+  );
 
-    const videoMessage = {
-      ...videoPrep.videoMessage,
-      mimetype: 'video/mp4',
-      width: 512,
-      height: 512,
-      seconds: Math.max(1, Math.round(Number(durationSec) || 5))
-    };
+  console.log('Confirmado en canal (Imagen 512x512 + Audio):', {
+    channelJid,
+    imagen: imgRes,
+    audio: audRes
+  });
 
-    const videoRes = await relayNewsletterMessage(
-      channelJid,
-      { videoMessage },
-      'clip con audio'
-    );
+  return {
+    messageId: imgRes.serverId || imgRes.messageId || audRes.messageId || 'ok'
+  };
+}
 
-    console.log('Confirmado por WhatsApp en el canal (Clip 512x512 + Audio):', {
-      channelJid,
-      video: videoRes,
-      bytes: mp4Buffer.length
-    });
+async function publishVideoClipToChannel(
+  channelJid,
+  mp4Buffer,
+  thumbBuffer,
+  durationSec
+) {
+  const baileys = await getBaileys();
+  const prepMedia =
+    baileys.prepareWAMessageMedia ||
+    baileys.default?.prepareWAMessageMedia;
+  const newsletterUpload = getNewsletterUploader();
+  const silentLogger = pino({ level: 'silent' });
 
-    return {
-      mode: 'video_clip',
-      messageId: videoRes.serverId || videoRes.messageId || 'ok'
-    };
-  }
+  const vidPrep = await prepMedia(
+    {
+      video: mp4Buffer,
+      mimetype: 'video/mp4'
+    },
+    {
+      jid: channelJid,
+      upload: newsletterUpload,
+      logger: silentLogger
+    }
+  );
+
+  const vidRes = await sendRawNewsletterMediaNode(
+    channelJid,
+    'video',
+    {
+      videoMessage: {
+        url: vidPrep.videoMessage.url,
+        directPath: vidPrep.videoMessage.directPath,
+        fileSha256: vidPrep.videoMessage.fileSha256,
+        fileLength: vidPrep.videoMessage.fileLength,
+        mimetype: 'video/mp4',
+        width: 512,
+        height: 512,
+        seconds: Math.max(1, Math.round(Number(durationSec) || 5)),
+        jpegThumbnail: thumbBuffer
+      }
+    },
+    'clip con audio'
+  );
+
+  console.log('Confirmado en canal (Clip 512x512 + Audio):', {
+    channelJid,
+    video: vidRes
+  });
+
+  return {
+    messageId: vidRes.serverId || vidRes.messageId || 'ok'
+  };
 }
 
 // =====================================================
@@ -1136,7 +1071,7 @@ setInterval(check,2000);
 });
 
 // =====================================================
-// CREAR Y PUBLICAR STICKER + AUDIO EN EL CANAL
+// CREAR Y PUBLICAR EN EL CANAL
 // =====================================================
 
 app.post(
@@ -1153,18 +1088,18 @@ app.post(
 
     const id = crypto.randomBytes(6).toString('hex');
     const downloadedVideo = path.join(TMP_DIR, `${id}_download.mp4`);
-    const outWebp = path.join(TMP_DIR, `${id}_sticker.webp`);
+    const outJpg = path.join(TMP_DIR, `${id}_cover.jpg`);
     const outOgg = path.join(TMP_DIR, `${id}_audio.ogg`);
-    const outFallbackMp4 = path.join(TMP_DIR, `${id}_fallback.mp4`);
+    const outMp4 = path.join(TMP_DIR, `${id}_clip.mp4`);
 
     const temporaryFiles = [
       videoFile?.path,
       imageFile?.path,
       audioFile?.path,
       downloadedVideo,
-      outWebp,
+      outJpg,
       outOgg,
-      outFallbackMp4
+      outMp4
     ];
 
     try {
@@ -1205,14 +1140,14 @@ app.post(
       if (audioFile && !videoFile && !imageFile) {
         return res.status(400).json({
           error:
-            'El audio necesita una imagen o un video que sirva como parte visual del sticker.'
+            'El audio necesita una imagen o un video que sirva como parte visual.'
         });
       }
 
       if (imageFile && !audioFile) {
         return res.status(400).json({
           error:
-            'Para crear un sticker con sonido desde una imagen, también debes subir un archivo de audio.'
+            'Para publicar con sonido desde una imagen, también debes subir un archivo de audio.'
         });
       }
 
@@ -1223,11 +1158,7 @@ app.post(
         });
       }
 
-      let webpBuffer = null;
-      let oggBuffer = null;
-      let isAnimated = false;
-      let finalDuration = 5;
-      let buildFallbackMp4 = null;
+      const channelJid = await resolveChannelJid();
 
       if (imageFile) {
         const ext = path.extname(imageFile.originalname || '').toLowerCase();
@@ -1235,127 +1166,123 @@ app.post(
           throw new Error('La imagen debe ser JPG, JPEG, PNG, WEBP o GIF.');
         }
 
-        finalDuration = Math.min(10, Math.max(1, requestedDuration));
-
-        webpBuffer = await createStaticStickerFromImage(imageFile.path, outWebp);
-        oggBuffer = await extractAudioClipOgg(
+        const finalDuration = Math.min(10, Math.max(1, requestedDuration));
+        const jpgBuffer = await createSquareJpegFromImage(imageFile.path, outJpg);
+        const oggBuffer = await extractAudioClipOgg(
           audioFile.path,
           outOgg,
           audioStartSec,
           finalDuration
         );
 
-        buildFallbackMp4 = () =>
-          createFallbackSquareMp4(
-            {
-              imagePath: imageFile.path,
-              audioPath: audioFile.path,
-              audioStartSec,
-              durationSec: finalDuration
-            },
-            outFallbackMp4
-          );
-      } else {
-        let rawVideoPath = null;
-
-        if (videoFile) {
-          const ext = path.extname(videoFile.originalname || '').toLowerCase();
-          if (
-            ![
-              '.mp4',
-              '.mov',
-              '.webm',
-              '.mkv',
-              '.avi',
-              '.3gp',
-              '.m4v'
-            ].includes(ext)
-          ) {
-            throw new Error(
-              'El video debe ser MP4, MOV, WEBM, MKV, AVI, 3GP o M4V.'
-            );
-          }
-          rawVideoPath = path.join(TMP_DIR, `${id}${ext}`);
-          fs.renameSync(videoFile.path, rawVideoPath);
-          temporaryFiles.push(rawVideoPath);
-        } else if (hasPreview) {
-          const entry = previewCache.get(previewId);
-          if (!entry || !fs.existsSync(entry.filePath)) {
-            throw new Error(
-              'La vista previa del video caducó. Vuelve a cargar la URL.'
-            );
-          }
-          rawVideoPath = entry.filePath;
-          previewCache.delete(previewId);
-          temporaryFiles.push(rawVideoPath);
-        } else if (hasUrl) {
-          rawVideoPath = await downloadVideoFromUrl(rawUrl, downloadedVideo);
-        }
-
-        finalDuration = Math.min(5, Math.max(1, requestedDuration));
-        isAnimated = true;
-
-        webpBuffer = await createAnimatedStickerFromVideo(
-          rawVideoPath,
-          outWebp,
-          startSec,
-          finalDuration
+        const publication = sendQueue.then(() =>
+          publishImageAndAudioToChannel(
+            channelJid,
+            jpgBuffer,
+            oggBuffer,
+            finalDuration
+          )
         );
+        sendQueue = publication.catch(() => {});
+        const result = await publication;
 
-        if (audioFile) {
-          oggBuffer = await extractAudioClipOgg(
-            audioFile.path,
-            outOgg,
-            audioStartSec,
-            finalDuration
-          );
-        } else {
-          oggBuffer = await extractAudioClipOgg(
-            rawVideoPath,
-            outOgg,
-            startSec,
-            finalDuration
-          );
-        }
-
-        buildFallbackMp4 = () =>
-          createFallbackSquareMp4(
-            {
-              videoPath: rawVideoPath,
-              audioPath: audioFile?.path || null,
-              startSec,
-              audioStartSec,
-              durationSec: finalDuration
-            },
-            outFallbackMp4
-          );
+        return res.json({
+          ok: true,
+          message: `Imagen cuadrada y audio (${finalDuration}s) publicados juntos en el canal.`,
+          messageId: result.messageId,
+          channelUrl: RAW_CHANNEL.startsWith('http') ? RAW_CHANNEL : ''
+        });
       }
 
-      const channelJid = await resolveChannelJid();
+      // Video desde galería, vista previa o URL
+      let rawVideoPath = null;
 
-      const publication = sendQueue.then(() =>
-        publishToChannel(
-          channelJid,
-          webpBuffer,
-          oggBuffer,
-          isAnimated,
-          finalDuration,
-          buildFallbackMp4
-        )
+      if (videoFile) {
+        const ext = path.extname(videoFile.originalname || '').toLowerCase();
+        if (
+          ![
+            '.mp4',
+            '.mov',
+            '.webm',
+            '.mkv',
+            '.avi',
+            '.3gp',
+            '.m4v'
+          ].includes(ext)
+        ) {
+          throw new Error(
+            'El video debe ser MP4, MOV, WEBM, MKV, AVI, 3GP o M4V.'
+          );
+        }
+        rawVideoPath = path.join(TMP_DIR, `${id}${ext}`);
+        fs.renameSync(videoFile.path, rawVideoPath);
+        temporaryFiles.push(rawVideoPath);
+      } else if (hasPreview) {
+        const entry = previewCache.get(previewId);
+        if (!entry || !fs.existsSync(entry.filePath)) {
+          throw new Error(
+            'La vista previa del video caducó. Vuelve a cargar la URL.'
+          );
+        }
+        rawVideoPath = entry.filePath;
+        previewCache.delete(previewId);
+        temporaryFiles.push(rawVideoPath);
+      } else if (hasUrl) {
+        rawVideoPath = await downloadVideoFromUrl(rawUrl, downloadedVideo);
+      }
+
+      const finalDuration = Math.min(5, Math.max(1, requestedDuration));
+
+      const mp4Buffer = await createSquareMp4Clip(
+        {
+          videoPath: rawVideoPath,
+          audioPath: audioFile?.path || null,
+          startSec,
+          audioStartSec,
+          durationSec: finalDuration
+        },
+        outMp4
+      );
+      const thumbBuffer = await createSquareThumbFromVideo(
+        rawVideoPath,
+        outJpg,
+        startSec
       );
 
+      const publication = sendQueue.then(async () => {
+        try {
+          return await publishVideoClipToChannel(
+            channelJid,
+            mp4Buffer,
+            thumbBuffer,
+            finalDuration
+          );
+        } catch (vidErr) {
+          console.warn(
+            'Publicando portada 512x512 + audio como respaldo:',
+            vidErr.message
+          );
+          const oggBuffer = await extractAudioClipOgg(
+            audioFile ? audioFile.path : rawVideoPath,
+            outOgg,
+            audioFile ? audioStartSec : startSec,
+            finalDuration
+          );
+          return await publishImageAndAudioToChannel(
+            channelJid,
+            thumbBuffer,
+            oggBuffer,
+            finalDuration
+          );
+        }
+      });
+
       sendQueue = publication.catch(() => {});
-
       const result = await publication;
-
-      const successText =
-        result.mode === 'sticker_audio'
-          ? `Sticker y audio (${finalDuration}s) publicados juntos en el canal.`
-          : `Clip cuadrado con audio (${finalDuration}s) publicado en el canal.`;
 
       return res.json({
         ok: true,
-        message: successText,
+        message: `Clip cuadrado con audio (${finalDuration}s) publicado en el canal.`,
         messageId: result.messageId,
         channelUrl: RAW_CHANNEL.startsWith('http') ? RAW_CHANNEL : ''
       });
