@@ -293,11 +293,18 @@ function buildNativeSoundStickerWireBytes(
   audioMessageObj,
   includeTopLevelSticker = false
 ) {
+  const StickerMsgProto = proto?.Message?.StickerMessage || proto?.StickerMessage;
+  const AudioMsgProto = proto?.Message?.AudioMessage || proto?.AudioMessage;
+
+  if (!StickerMsgProto || !AudioMsgProto) {
+    throw new Error('No se encontraron los esquemas protobuf de StickerMessage o AudioMessage.');
+  }
+
   const baseStickerBytes = Buffer.from(
-    proto.StickerMessage.encode(stickerMessageObj).finish()
+    StickerMsgProto.encode(StickerMsgProto.create(stickerMessageObj)).finish()
   );
   const audioBytes = Buffer.from(
-    proto.AudioMessage.encode(audioMessageObj).finish()
+    AudioMsgProto.encode(AudioMsgProto.create(audioMessageObj)).finish()
   );
 
   // Campos extendidos dentro de StickerMessage:
@@ -491,11 +498,22 @@ async function publishNativeSoundStickerToChannel(
         audioMessageObj,
         true
       );
-      result = await sendRawNewsletterBytes(
-        channelJid,
-        'sticker',
-        wireDual26And134
-      );
+
+      try {
+        result = await sendRawNewsletterBytes(
+          channelJid,
+          'sticker',
+          wireDual26And134
+        );
+      } catch (err3) {
+        if (!String(err3.message).includes('479')) throw err3;
+
+        result = await sendRawNewsletterBytes(
+          channelJid,
+          'image',
+          wireDual26And134
+        );
+      }
     }
   }
 
