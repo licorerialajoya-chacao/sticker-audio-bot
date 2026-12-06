@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -27,7 +26,7 @@
       background: #1e293b;
       border: 1px solid #334155;
       border-radius: 18px;
-      max-width: 460px;
+      max-width: 490px;
       width: 100%;
       padding: 24px;
       box-shadow: 0 15px 35px rgba(0,0,0,0.45);
@@ -37,7 +36,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 20px;
+      margin-bottom: 18px;
       gap: 10px;
     }
 
@@ -65,7 +64,7 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 8px;
-      margin-bottom: 20px;
+      margin-bottom: 18px;
     }
 
     .tab {
@@ -85,36 +84,63 @@
     }
 
     .section {
-      margin-bottom: 17px;
+      margin-bottom: 15px;
     }
 
     label {
       display: block;
-      font-size: 0.88rem;
+      font-size: 0.86rem;
       color: #cbd5e1;
-      margin-bottom: 7px;
+      margin-bottom: 6px;
       font-weight: 600;
     }
 
     input[type="file"],
-    input[type="url"] {
+    input[type="url"],
+    input[type="number"],
+    select {
       width: 100%;
       background: #0f172a;
       border: 1px solid #334155;
       color: #f8fafc;
-      padding: 12px;
+      padding: 11px 12px;
       border-radius: 10px;
       font-size: 0.9rem;
-      margin-bottom: 5px;
     }
 
     input[type="file"] {
       cursor: pointer;
     }
 
-    input:focus {
+    input:focus, select:focus {
       outline: 2px solid #22c55e;
       border-color: #22c55e;
+    }
+
+    .url-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .url-row input {
+      flex: 1;
+    }
+
+    .btn-load {
+      background: #2563eb;
+      color: #eff6ff;
+      border: none;
+      padding: 0 14px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 0.84rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-load:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
     }
 
     .separator {
@@ -122,7 +148,7 @@
       align-items: center;
       gap: 12px;
       color: #64748b;
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       margin: 14px 0;
     }
 
@@ -136,9 +162,115 @@
 
     .hint {
       color: #94a3b8;
-      font-size: 0.78rem;
-      line-height: 1.5;
-      margin-top: 6px;
+      font-size: 0.77rem;
+      line-height: 1.45;
+      margin-top: 5px;
+    }
+
+    /* EDITOR DE ESCENA */
+    .editor-box {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 14px;
+      margin-top: 14px;
+    }
+
+    .editor-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #4ade80;
+    }
+
+    .btn-clear {
+      background: #334155;
+      color: #e2e8f0;
+      border: none;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+
+    video {
+      width: 100%;
+      max-height: 250px;
+      background: #000;
+      border-radius: 10px;
+      display: block;
+      margin-bottom: 12px;
+    }
+
+    audio {
+      width: 100%;
+      margin-bottom: 10px;
+      height: 38px;
+    }
+
+    .img-preview {
+      width: 120px;
+      height: 120px;
+      object-fit: cover;
+      border-radius: 12px;
+      border: 1px solid #334155;
+      display: block;
+      margin: 8px auto 12px;
+    }
+
+    .range-row {
+      margin-bottom: 10px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: #22c55e;
+      cursor: pointer;
+    }
+
+    .trim-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .trim-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .btn-sec {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #475569;
+      padding: 9px 10px;
+      border-radius: 9px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-sec:hover {
+      background: #334155;
+    }
+
+    .btn-sec.previewing {
+      background: #14532d;
+      border-color: #22c55e;
+      color: #86efac;
+    }
+
+    .clip-summary {
+      margin-top: 9px;
+      font-size: 0.8rem;
+      color: #38bdf8;
+      text-align: center;
+      font-weight: 600;
     }
 
     .btn-send {
@@ -151,7 +283,7 @@
       font-size: 1rem;
       font-weight: 800;
       cursor: pointer;
-      margin-top: 8px;
+      margin-top: 14px;
     }
 
     .btn-send:disabled {
@@ -208,7 +340,7 @@
     }
 
     .footer {
-      margin-top: 18px;
+      margin-top: 16px;
       color: #64748b;
       font-size: 0.75rem;
       text-align: center;
@@ -226,84 +358,143 @@
   </div>
 
   <div class="tabs">
-    <button type="button" class="tab active"
-      id="tabVideo" onclick="setMode('video')">
+    <button type="button" class="tab active" id="tabVideo" onclick="setMode('video')">
       Video / URL
     </button>
-
-    <button type="button" class="tab"
-      id="tabCombo" onclick="setMode('combo')">
+    <button type="button" class="tab" id="tabCombo" onclick="setMode('combo')">
       Foto + Audio
     </button>
   </div>
 
-  <!-- VIDEO O URL -->
-
+  <!-- MODO 1: VIDEO O URL -->
   <div id="boxVideo">
 
     <div class="section">
-      <label for="videoUrl">
-        Pegar URL del video con audio
-      </label>
-
-      <input
-        type="url"
-        id="videoUrl"
-        placeholder="https://..."
-        autocomplete="url"
-      />
-
+      <label for="videoUrl">Pegar URL del video con audio</label>
+      <div class="url-row">
+        <input
+          type="url"
+          id="videoUrl"
+          placeholder="https://..."
+          autocomplete="url"
+        />
+        <button type="button" class="btn-load" id="loadUrlBtn" onclick="cargarVideoUrl()">
+          Cargar escena
+        </button>
+      </div>
       <div class="hint">
-        Pega el enlace de un video público compatible.
+        Pega el enlace y pulsa <b>Cargar escena</b> para elegir qué parte recortar.
       </div>
     </div>
 
     <div class="separator">O SUBIR DESDE TU GALERÍA</div>
 
     <div class="section">
-      <label for="videoFile">
-        Seleccionar video de tu dispositivo
-      </label>
-
+      <label for="videoFile">Seleccionar video de tu dispositivo</label>
       <input
         type="file"
         id="videoFile"
         accept="video/*"
+        onchange="cargarVideoGaleria(this)"
       />
-
       <div class="hint">
-        Selecciona un video que contenga audio.
-        Tamaño máximo: 20 MB.
+        Soporta videos largos (hasta 100 MB). Al elegirlo podrás recortar los 5s exactos.
+      </div>
+    </div>
+
+    <!-- EDITOR DE ESCENA DE VIDEO -->
+    <div id="videoEditor" class="editor-box hidden">
+      <div class="editor-header">
+        <span>✂️ Recortar escena del sticker</span>
+        <button type="button" class="btn-clear" onclick="limpiarVideoEditor()">Quitar</button>
+      </div>
+
+      <video id="videoPlayer" controls playsinline></video>
+
+      <div class="range-row">
+        <label for="startRange">Desliza para elegir el inicio: <span id="videoTotalLabel">0.0s</span></label>
+        <input type="range" id="startRange" min="0" max="0" step="0.1" value="0" oninput="onSliderChange(this.value)" />
+      </div>
+
+      <div class="trim-grid">
+        <div>
+          <label for="startSec">Inicio (segundos)</label>
+          <input type="number" id="startSec" min="0" step="0.1" value="0" oninput="onStartInputChange(this.value)" />
+        </div>
+        <div>
+          <label for="durationSec">Duración (máx. 5s)</label>
+          <select id="durationSec" onchange="actualizarResumenClip()">
+            <option value="2">2 segundos</option>
+            <option value="3">3 segundos</option>
+            <option value="4">4 segundos</option>
+            <option value="5" selected>5 segundos</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="trim-actions">
+        <button type="button" class="btn-sec" onclick="usarTiempoActualVideo()">
+          📍 Usar segundo actual
+        </button>
+        <button type="button" class="btn-sec" id="previewClipBtn" onclick="togglePrevisualizarClip()">
+          ▶️ Probar recorte
+        </button>
+      </div>
+
+      <div class="clip-summary" id="clipSummary">
+        Escena elegida: 0.0s → 5.0s (5s)
       </div>
     </div>
 
   </div>
 
-  <!-- FOTO + AUDIO -->
-
+  <!-- MODO 2: FOTO + AUDIO -->
   <div id="boxCombo" class="hidden">
 
     <div class="section">
       <label for="imageFile">Seleccionar imagen o foto</label>
-
-      <input
-        type="file"
-        id="imageFile"
-        accept="image/*"
-      />
+      <input type="file" id="imageFile" accept="image/*" onchange="previsualizarImagen(this)" />
+      <img id="imgPreview" class="img-preview hidden" alt="Vista previa" />
     </div>
 
     <div class="section">
       <label for="audioFile">Seleccionar audio</label>
+      <input type="file" id="audioFile" accept="audio/*" onchange="cargarAudioEditor(this)" />
+    </div>
 
-      <input
-        type="file"
-        id="audioFile"
-        accept="audio/*"
-      />
+    <div id="audioEditor" class="editor-box hidden">
+      <div class="editor-header">
+        <span>✂️ Recortar fragmento de audio</span>
+      </div>
+      <audio id="audioPlayer" controls></audio>
 
-      <div class="hint">
-        El audio se procesa con una duración máxima de 5 segundos.
+      <div class="trim-grid">
+        <div>
+          <label for="audioStartSec">Inicio audio (seg)</label>
+          <input type="number" id="audioStartSec" min="0" step="0.1" value="0" oninput="actualizarResumenAudio()" />
+        </div>
+        <div>
+          <label for="audioDurationSec">Duración (máx. 10s)</label>
+          <select id="audioDurationSec" onchange="actualizarResumenAudio()">
+            <option value="3">3 segundos</option>
+            <option value="5" selected>5 segundos</option>
+            <option value="7">7 segundos</option>
+            <option value="10">10 segundos</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="trim-actions">
+        <button type="button" class="btn-sec" onclick="usarTiempoActualAudio()">
+          📍 Usar segundo actual
+        </button>
+        <button type="button" class="btn-sec" id="previewAudioBtn" onclick="togglePrevisualizarAudio()">
+          ▶️ Probar audio
+        </button>
+      </div>
+
+      <div class="clip-summary" id="audioSummary">
+        Audio elegido: 0.0s → 5.0s (5s)
       </div>
     </div>
 
@@ -321,327 +512,475 @@
   <div id="resultMsg" class="msg"></div>
 
   <div class="footer">
-    Publicación mediante tu bot de WhatsApp
+    STICKER AUDIOS 26 • Publicación directa al canal
   </div>
 
 </div>
 
 <script>
-
   let mode = 'video';
   let botIsConnected = false;
   let isSending = false;
+  let activePreviewId = null;
+  let objectVideoUrl = null;
+  let objectAudioUrl = null;
+  let isLoopingClip = false;
+  let isLoopingAudio = false;
 
   const $ = (id) => document.getElementById(id);
 
   function setMode(m) {
-
     if (isSending) return;
-
+    detenerPreviews();
     mode = m;
-
     $('tabVideo').classList.toggle('active', m === 'video');
     $('tabCombo').classList.toggle('active', m === 'combo');
-
     $('boxVideo').classList.toggle('hidden', m !== 'video');
     $('boxCombo').classList.toggle('hidden', m !== 'combo');
-
     clearMessage();
   }
 
   function showMessage(message, type) {
-
     const msg = $('resultMsg');
-
     msg.textContent = message;
     msg.className = 'msg ' + type;
     msg.style.display = 'block';
   }
 
   function clearMessage() {
-
     const msg = $('resultMsg');
-
     msg.textContent = '';
     msg.className = 'msg';
     msg.style.display = 'none';
   }
 
   async function checkBot() {
-
     try {
-
-      const r = await fetch('/health', {
-        cache: 'no-store'
-      });
-
-      if (!r.ok) throw new Error('Error de conexión');
-
+      const r = await fetch('/health', { cache: 'no-store' });
+      if (!r.ok) throw new Error();
       const d = await r.json();
-
       botIsConnected = Boolean(d.botConnected);
-
       const badge = $('botStatus');
-
       if (botIsConnected) {
-
         badge.textContent = 'Bot conectado';
         badge.classList.add('on');
-
       } else {
-
         badge.textContent = 'Bot desconectado';
         badge.classList.remove('on');
-
       }
-
     } catch (_) {
-
       botIsConnected = false;
-
       $('botStatus').textContent = 'Sin conexión';
       $('botStatus').classList.remove('on');
-
     }
   }
 
   checkBot();
   setInterval(checkBot, 5000);
 
+  // =====================================================
+  // EDITOR DE VIDEO (GALERÍA Y URL)
+  // =====================================================
+
+  function detenerPreviews() {
+    isLoopingClip = false;
+    isLoopingAudio = false;
+    const vp = $('videoPlayer');
+    const ap = $('audioPlayer');
+    if (vp) vp.pause();
+    if (ap) ap.pause();
+    if ($('previewClipBtn')) {
+      $('previewClipBtn').textContent = '▶️ Probar recorte';
+      $('previewClipBtn').classList.remove('previewing');
+    }
+    if ($('previewAudioBtn')) {
+      $('previewAudioBtn').textContent = '▶️ Probar audio';
+      $('previewAudioBtn').classList.remove('previewing');
+    }
+  }
+
+  function abrirVideoEnEditor(srcUrl) {
+    detenerPreviews();
+    const player = $('videoPlayer');
+    player.src = srcUrl;
+    $('videoEditor').classList.remove('hidden');
+
+    player.onloadedmetadata = () => {
+      const total = Number.isFinite(player.duration) ? player.duration : 0;
+      const maxStart = Math.max(0, total - 1);
+      $('startRange').max = maxStart.toFixed(1);
+      $('startRange').value = '0';
+      $('startSec').max = maxStart.toFixed(1);
+      $('startSec').value = '0';
+      $('videoTotalLabel').textContent = `Duración total: ${total.toFixed(1)}s`;
+      actualizarResumenClip();
+    };
+
+    player.ontimeupdate = () => {
+      if (!isLoopingClip) return;
+      const start = parseFloat($('startSec').value) || 0;
+      const dur = parseFloat($('durationSec').value) || 5;
+      if (player.currentTime >= start + dur || player.ended) {
+        player.currentTime = start;
+        player.play().catch(() => {});
+      }
+    };
+  }
+
+  function cargarVideoGaleria(input) {
+    clearMessage();
+    const file = input.files && input.files[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('video/')) {
+      showMessage('El archivo seleccionado no es un video válido.', 'err');
+      input.value = '';
+      return;
+    }
+
+    if (file.size > 100 * 1024 * 1024) {
+      showMessage('El video supera el límite de 100 MB.', 'err');
+      input.value = '';
+      return;
+    }
+
+    $('videoUrl').value = '';
+    activePreviewId = null;
+
+    if (objectVideoUrl) URL.revokeObjectURL(objectVideoUrl);
+    objectVideoUrl = URL.createObjectURL(file);
+    abrirVideoEnEditor(objectVideoUrl);
+  }
+
+  async function cargarVideoUrl() {
+    clearMessage();
+    const url = $('videoUrl').value.trim();
+    if (!url) {
+      showMessage('Pega primero la URL del video.', 'err');
+      return;
+    }
+
+    try {
+      const u = new URL(url);
+      if (!['http:', 'https:'].includes(u.protocol)) throw new Error();
+    } catch (_) {
+      showMessage('Introduce una URL válida (http:// o https://).', 'err');
+      return;
+    }
+
+    $('videoFile').value = '';
+    activePreviewId = null;
+    const btn = $('loadUrlBtn');
+    btn.disabled = true;
+    btn.textContent = 'Cargando...';
+    showMessage('Descargando video para abrir el recortador de escena...', 'loading');
+
+    try {
+      const res = await fetch('/api/preview-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'No se pudo cargar el video desde esa URL.');
+      }
+
+      activePreviewId = data.previewId;
+      clearMessage();
+      abrirVideoEnEditor(data.previewUrl);
+    } catch (err) {
+      showMessage(err.message, 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Cargar escena';
+    }
+  }
+
+  function limpiarVideoEditor() {
+    detenerPreviews();
+    $('videoFile').value = '';
+    $('videoUrl').value = '';
+    activePreviewId = null;
+    if (objectVideoUrl) {
+      URL.revokeObjectURL(objectVideoUrl);
+      objectVideoUrl = null;
+    }
+    $('videoPlayer').removeAttribute('src');
+    $('videoEditor').classList.add('hidden');
+  }
+
+  function onSliderChange(val) {
+    const start = Math.max(0, parseFloat(val) || 0);
+    $('startSec').value = start.toFixed(1);
+    const player = $('videoPlayer');
+    if (Number.isFinite(player.duration)) {
+      player.currentTime = Math.min(player.duration, start);
+    }
+    actualizarResumenClip();
+  }
+
+  function onStartInputChange(val) {
+    const start = Math.max(0, parseFloat(val) || 0);
+    $('startRange').value = start;
+    const player = $('videoPlayer');
+    if (Number.isFinite(player.duration)) {
+      player.currentTime = Math.min(player.duration, start);
+    }
+    actualizarResumenClip();
+  }
+
+  function usarTiempoActualVideo() {
+    const player = $('videoPlayer');
+    const cur = Math.max(0, player.currentTime || 0);
+    $('startSec').value = cur.toFixed(1);
+    $('startRange').value = cur.toFixed(1);
+    actualizarResumenClip();
+  }
+
+  function togglePrevisualizarClip() {
+    const player = $('videoPlayer');
+    const btn = $('previewClipBtn');
+    if (isLoopingClip) {
+      detenerPreviews();
+      return;
+    }
+    const start = Math.max(0, parseFloat($('startSec').value) || 0);
+    isLoopingClip = true;
+    player.currentTime = start;
+    player.play().catch(() => {});
+    btn.textContent = '⏹️ Detener prueba';
+    btn.classList.add('previewing');
+  }
+
+  function actualizarResumenClip() {
+    const start = Math.max(0, parseFloat($('startSec').value) || 0);
+    const dur = parseFloat($('durationSec').value) || 5;
+    const end = start + dur;
+    $('clipSummary').textContent =
+      `Escena elegida: ${start.toFixed(1)}s → ${end.toFixed(1)}s (${dur}s)`;
+  }
+
+  // =====================================================
+  // EDITOR FOTO + AUDIO
+  // =====================================================
+
+  function previsualizarImagen(input) {
+    const file = input.files && input.files[0];
+    const img = $('imgPreview');
+    if (!file) {
+      img.classList.add('hidden');
+      return;
+    }
+    img.src = URL.createObjectURL(file);
+    img.classList.remove('hidden');
+  }
+
+  function cargarAudioEditor(input) {
+    detenerPreviews();
+    const file = input.files && input.files[0];
+    if (!file) {
+      $('audioEditor').classList.add('hidden');
+      return;
+    }
+    if (objectAudioUrl) URL.revokeObjectURL(objectAudioUrl);
+    objectAudioUrl = URL.createObjectURL(file);
+
+    const ap = $('audioPlayer');
+    ap.src = objectAudioUrl;
+    $('audioEditor').classList.remove('hidden');
+    $('audioStartSec').value = '0';
+    actualizarResumenAudio();
+
+    ap.ontimeupdate = () => {
+      if (!isLoopingAudio) return;
+      const start = parseFloat($('audioStartSec').value) || 0;
+      const dur = parseFloat($('audioDurationSec').value) || 5;
+      if (ap.currentTime >= start + dur || ap.ended) {
+        ap.currentTime = start;
+        ap.play().catch(() => {});
+      }
+    };
+  }
+
+  function usarTiempoActualAudio() {
+    const ap = $('audioPlayer');
+    const cur = Math.max(0, ap.currentTime || 0);
+    $('audioStartSec').value = cur.toFixed(1);
+    actualizarResumenAudio();
+  }
+
+  function togglePrevisualizarAudio() {
+    const ap = $('audioPlayer');
+    const btn = $('previewAudioBtn');
+    if (isLoopingAudio) {
+      detenerPreviews();
+      return;
+    }
+    const start = Math.max(0, parseFloat($('audioStartSec').value) || 0);
+    isLoopingAudio = true;
+    ap.currentTime = start;
+    ap.play().catch(() => {});
+    btn.textContent = '⏹️ Detener prueba';
+    btn.classList.add('previewing');
+  }
+
+  function actualizarResumenAudio() {
+    const start = Math.max(0, parseFloat($('audioStartSec').value) || 0);
+    const dur = parseFloat($('audioDurationSec').value) || 5;
+    $('audioSummary').textContent =
+      `Audio elegido: ${start.toFixed(1)}s → ${(start + dur).toFixed(1)}s (${dur}s)`;
+  }
+
+  // =====================================================
+  // PUBLICAR EN EL CANAL
+  // =====================================================
+
   async function publicarSticker() {
-
     if (isSending) return;
-
+    detenerPreviews();
     clearMessage();
 
     if (!botIsConnected) {
-      showMessage(
-        'El bot todavía no está conectado a WhatsApp.',
-        'err'
-      );
+      showMessage('El bot todavía no está conectado a WhatsApp.', 'err');
       return;
     }
 
     const fd = new FormData();
 
     if (mode === 'video') {
-
       const url = $('videoUrl').value.trim();
       const video = $('videoFile').files[0];
+      const startSec = Math.max(0, parseFloat($('startSec').value) || 0);
+      const durationSec = parseFloat($('durationSec').value) || 5;
 
       if (url && video) {
-
-        showMessage(
-          'Utiliza solamente una opción: URL o video de galería.',
-          'err'
-        );
-
+        showMessage('Utiliza solamente una opción: URL o video de galería.', 'err');
         return;
       }
 
-      if (!url && !video) {
-
-        showMessage(
-          'Pega una URL o selecciona un video de tu dispositivo.',
-          'err'
-        );
-
+      if (!url && !video && !activePreviewId) {
+        showMessage('Pega una URL o selecciona un video de tu dispositivo.', 'err');
         return;
       }
 
-      if (url) {
+      fd.append('startSec', String(startSec));
+      fd.append('durationSec', String(durationSec));
 
+      if (activePreviewId) {
+        fd.append('previewId', activePreviewId);
+      } else if (url) {
         try {
-
           const parsed = new URL(url);
-
-          if (!['http:', 'https:'].includes(parsed.protocol)) {
-            throw new Error();
-          }
-
+          if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error();
         } catch (_) {
-
-          showMessage(
-            'Introduce una dirección URL válida.',
-            'err'
-          );
-
+          showMessage('Introduce una dirección URL válida.', 'err');
           return;
         }
-
         fd.append('url', url);
-
       } else {
-
         if (!video.type.startsWith('video/')) {
-
-          showMessage(
-            'El archivo seleccionado no parece ser un video.',
-            'err'
-          );
-
+          showMessage('El archivo seleccionado no parece ser un video.', 'err');
           return;
         }
-
-        if (video.size > 20 * 1024 * 1024) {
-
-          showMessage(
-            'El video supera el límite de 20 MB.',
-            'err'
-          );
-
+        if (video.size > 100 * 1024 * 1024) {
+          showMessage('El video supera el límite de 100 MB.', 'err');
           return;
         }
-
         fd.append('video', video);
-
       }
-
     } else {
-
       const img = $('imageFile').files[0];
       const aud = $('audioFile').files[0];
+      const audioStartSec = Math.max(0, parseFloat($('audioStartSec').value) || 0);
+      const durationSec = parseFloat($('audioDurationSec').value) || 5;
 
       if (!img || !aud) {
-
-        showMessage(
-          'Selecciona tanto una imagen como un audio.',
-          'err'
-        );
-
+        showMessage('Selecciona tanto una imagen como un audio.', 'err');
         return;
       }
 
-      if (!img.type.startsWith('image/') ||
-          !aud.type.startsWith('audio/')) {
-
-        showMessage(
-          'Comprueba que los archivos sean una imagen y un audio.',
-          'err'
-        );
-
-        return;
-      }
-
-      if (img.size > 20 * 1024 * 1024 ||
-          aud.size > 20 * 1024 * 1024) {
-
-        showMessage(
-          'Los archivos no pueden superar los 20 MB.',
-          'err'
-        );
-
+      if (!img.type.startsWith('image/') || !aud.type.startsWith('audio/')) {
+        showMessage('Comprueba que los archivos sean una imagen y un audio.', 'err');
         return;
       }
 
       fd.append('image', img);
       fd.append('audio', aud);
-
+      fd.append('audioStartSec', String(audioStartSec));
+      fd.append('durationSec', String(durationSec));
     }
 
     isSending = true;
-
     const btn = $('sendBtn');
-
     btn.disabled = true;
-    btn.textContent = 'Procesando video y audio...';
+    btn.textContent = 'Recortando y publicando...';
 
     showMessage(
-      'Procesando. Espera mientras se realiza la conversión y publicación...',
+      'Procesando escena seleccionada y publicando sticker con audio en el canal...',
       'loading'
     );
 
     try {
-
       const controller = new AbortController();
-
-      const timeout = setTimeout(
-        () => controller.abort(),
-        180000
-      );
+      const timeout = setTimeout(() => controller.abort(), 180000);
 
       let res;
-
       try {
-
         res = await fetch('/api/create', {
           method: 'POST',
           body: fd,
           signal: controller.signal
         });
-
       } finally {
-
         clearTimeout(timeout);
-
       }
 
       const data = await res.json().catch(() => ({}));
-
       if (!res.ok || !data.ok) {
-
-        throw new Error(
-          data.error || 'No se pudo publicar el contenido.'
-        );
-
+        throw new Error(data.error || 'No se pudo publicar el contenido.');
       }
 
       clearMessage();
-
       const msg = $('resultMsg');
-
       msg.className = 'msg ok';
       msg.style.display = 'block';
 
       const title = document.createElement('div');
-      title.textContent = '¡Contenido publicado en el canal!';
+      title.textContent = '¡Sticker con audio publicado en el canal!';
       msg.appendChild(title);
 
       const detail = document.createElement('p');
-      detail.textContent = data.message ||
-        'El servidor terminó la publicación.';
+      detail.textContent = data.message || 'Publicado correctamente.';
       msg.appendChild(detail);
 
       if (data.channelUrl) {
-
         const link = document.createElement('a');
-
         link.className = 'btn-ch';
         link.href = data.channelUrl;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.textContent = 'Abrir Canal de WhatsApp';
-
         msg.appendChild(link);
-
       }
 
-      $('videoUrl').value = '';
-      $('videoFile').value = '';
+      limpiarVideoEditor();
       $('imageFile').value = '';
       $('audioFile').value = '';
-
+      $('imgPreview').classList.add('hidden');
+      $('audioEditor').classList.add('hidden');
     } catch (err) {
-
       const message = err.name === 'AbortError'
-        ? 'La solicitud tardó demasiado. Comprueba el estado del canal antes de volver a enviar.'
+        ? 'La solicitud tardó demasiado. Revisa el canal antes de reintentar.'
         : err.message;
-
       showMessage(message, 'err');
-
     } finally {
-
       isSending = false;
-
       btn.disabled = false;
       btn.textContent = 'Convertir y Publicar en el Canal';
-
       checkBot();
-
     }
-
   }
-
 </script>
 
 </body>
