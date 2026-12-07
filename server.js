@@ -210,7 +210,7 @@ function addStickerExif(
 }
 
 // =====================================================
-// MOTOR FFMPEG SINCRONIZADO DE ALTA PRECISIÓN (512x512)
+// MOTOR DE RENDERIZADO SINCRONIZADO (VIDEO + AUDIO JUNTOS)
 // =====================================================
 
 function runCommand(command, args, timeout = 120000) {
@@ -280,15 +280,16 @@ function buildSquareCropFilter(zoom = 1, panX = 0.5, panY = 0.5) {
   const safePanX = Math.min(1, Math.max(0, Number.isFinite(Number(panX)) ? Number(panX) : 0.5));
   const safePanY = Math.min(1, Math.max(0, Number.isFinite(Number(panY)) ? Number(panY) : 0.5));
 
-  const scaleExpr = `scale='trunc(iw*max(512/iw,512/ih)*${safeZoom.toFixed(4)}/2)*2':'trunc(ih*max(512/iw,512/ih)*${safeZoom.toFixed(4)}/2)*2':flags=bilinear`;
+  const scaleExpr = `scale='trunc(iw*max(512/iw,512/ih)*${safeZoom.toFixed(4)}/2)*2':'trunc(ih*max(512/iw,512/ih)*${safeZoom.toFixed(4)}/2)*2':flags=lanczos`;
   const cropExpr = `crop=512:512:'trunc((iw-512)*${safePanX.toFixed(4)})':'trunc((ih-512)*${safePanY.toFixed(4)})'`;
   return `${scaleExpr},${cropExpr}`;
 }
 
 /**
- * Genera el sticker animado WebP 512x512 y el audio OGG/Opus en UNA SOLA PASADA
- * con búsqueda híbrida (preSeek + fineSeek) y bloqueo exacto de reloj (PTS)
- * para mantener sincronización perfecta de labios.
+ * 1. Renderiza primero un clip maestro MP4 512x512 a 20 FPS constantes (50ms exactos/frame)
+ *    recortando video y audio sobre la MISMA línea de tiempo (trim/atrim antes de setpts).
+ * 2. Exporta el WebP animado (50ms o 100ms exactos por frame) y el audio OGG/Opus
+ *    directamente desde ese clip maestro ya sincronizado.
  */
 async function createSyncedAnimatedStickerAndAudio({
   videoPath,
@@ -297,6 +298,7 @@ async function createSyncedAnimatedStickerAndAudio({
   audioStartSec = 0,
   durationSec = 5,
   cropOptions = {},
+  masterClipPath,
   outputWebp,
   outputOgg
 }) {
@@ -333,9 +335,9 @@ async function createSyncedAnimatedStickerAndAudio({
     }
   }
 
-  const exactDuration = Number(
-    Math.min(10, Math.max(0.5, Number(durationSec) || 5), maxVideoAvail, maxAudioAvail).toFixed(2)
-  );
+  // Redondear a múltiplos de 0.10s para que coincidan exactos con 20 FPS (50ms) y 10 FPS (100ms)
+  const rawDuration = Math.min(10, Math.max(0.5, Number(durationSec) || 5), maxVideoAvail, maxAudioAvail);
+  const exactDuration = Number((Math.max(0.5, Math.floor(rawDuration * 10) / 10)).toFixed(2));
 
   const spatialFilter = buildSquareCropFilter(
     cropOptions.zoom,
@@ -343,55 +345,58 @@ async function createSyncedAnimatedStickerAndAudio({
     cropOptions.panY
   );
 
-  // Búsqueda híbrida: salta rápido hasta 2s antes y decodifica fotograma a fotograma
-  // hasta el milisegundo exacto para cero desfase de labios
-  const preSeek = Math.max(0, Number((safeStart - 2).toFixed(3)));
+  // PASO 1: Renderizar clip maestro 512x512 sincronizado (20 FPS CFR + audio bloqueado)
+  const preSeek = Math.max(0, Number((safeStart - 2.5).toFixed(3)));
   const fineSeek = Number((safeStart - preSeek).toFixed(3));
 
-  const buildVideoChain = fps =>
-    `fps=${fps},${spatialFilter},setpts=PTS-STARTPTS,format=yuva420p`;
-
-  const audioChain = [
-    'aresample=async=1:first_pts=0',
-    'asetpts=PTS-STARTPTS',
-    `apad=whole_dur=${exactDuration}`,
-    `atrim=0:${exactDuration}`
+  const videoMasterFilter = [
+    'fps=20',
+    `trim=start=${fineSeek.toFixed(3)}:duration=${exactDuration.toFixed(2)}`,
+    'setpts=PTS-STARTPTS',
+    spatialFilter,
+    'format=yuv420p'
   ].join(',');
 
   if (!customAudioPath) {
-    // Una sola pasada sincronizada sobre el mismo archivo de video
+    const audioMasterFilter = [
+      'aresample=async=1',
+      `atrim=start=${fineSeek.toFixed(3)}:duration=${exactDuration.toFixed(2)}`,
+      'asetpts=PTS-STARTPTS',
+      `apad=whole_dur=${exactDuration.toFixed(2)}`,
+      `atrim=0:${exactDuration.toFixed(2)}`
+    ].join(',');
+
     await runFFmpeg([
       '-y',
       '-threads', '1',
       '-ss', preSeek.toFixed(3),
       '-i', videoPath,
-      '-ss', fineSeek.toFixed(3),
-      '-t', exactDuration.toFixed(2),
       '-filter_complex',
-      `[0:v]${buildVideoChain(15)}[vout];[0:a]${audioChain}[aout]`,
+      `[0:v]${videoMasterFilter}[vout];[0:a]${audioMasterFilter}[aout]`,
       '-map', '[vout]',
-      '-vcodec', 'libwebp',
-      '-lossless', '0',
-      '-compression_level', '3',
-      '-q:v', '46',
-      '-loop', '0',
-      '-preset', 'picture',
-      '-fps_mode', 'cfr',
-      '-an',
-      outputWebp,
       '-map', '[aout]',
-      '-vn',
-      '-c:a', 'libopus',
-      '-b:a', '48k',
+      '-c:v', 'libx264',
+      '-preset', 'ultrafast',
+      '-crf', '20',
+      '-r', '20',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac',
+      '-b:a', '96k',
       '-ar', '48000',
       '-ac', '1',
-      '-application', 'audio',
-      outputOgg
+      masterClipPath
     ]);
   } else {
-    // Una sola pasada sincronizando video externo + audio externo
-    const audioPreSeek = Math.max(0, Number((safeAudioStart - 2).toFixed(3)));
+    const audioPreSeek = Math.max(0, Number((safeAudioStart - 2.5).toFixed(3)));
     const audioFineSeek = Number((safeAudioStart - audioPreSeek).toFixed(3));
+
+    const customAudioFilter = [
+      'aresample=async=1',
+      `atrim=start=${audioFineSeek.toFixed(3)}:duration=${exactDuration.toFixed(2)}`,
+      'asetpts=PTS-STARTPTS',
+      `apad=whole_dur=${exactDuration.toFixed(2)}`,
+      `atrim=0:${exactDuration.toFixed(2)}`
+    ].join(',');
 
     await runFFmpeg([
       '-y',
@@ -401,66 +406,77 @@ async function createSyncedAnimatedStickerAndAudio({
       '-ss', audioPreSeek.toFixed(3),
       '-i', customAudioPath,
       '-filter_complex',
-      `[0:v]trim=start=${fineSeek.toFixed(3)}:duration=${exactDuration.toFixed(2)},${buildVideoChain(15)}[vout];` +
-      `[1:a]atrim=start=${audioFineSeek.toFixed(3)}:duration=${exactDuration.toFixed(2)},${audioChain}[aout]`,
+      `[0:v]${videoMasterFilter}[vout];[1:a]${customAudioFilter}[aout]`,
       '-map', '[vout]',
-      '-vcodec', 'libwebp',
-      '-lossless', '0',
-      '-compression_level', '3',
-      '-q:v', '46',
-      '-loop', '0',
-      '-preset', 'picture',
-      '-fps_mode', 'cfr',
-      '-an',
-      outputWebp,
       '-map', '[aout]',
-      '-vn',
-      '-c:a', 'libopus',
-      '-b:a', '48k',
+      '-c:v', 'libx264',
+      '-preset', 'ultrafast',
+      '-crf', '20',
+      '-r', '20',
+      '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac',
+      '-b:a', '96k',
       '-ar', '48000',
       '-ac', '1',
-      '-application', 'audio',
-      outputOgg
+      masterClipPath
     ]);
   }
 
-  if (!fs.existsSync(outputWebp) || fs.statSync(outputWebp).size === 0) {
-    throw new Error('No se pudo generar el sticker animado desde el video.');
-  }
-  if (!fs.existsSync(outputOgg) || fs.statSync(outputOgg).size === 0) {
-    throw new Error('No se pudo extraer la pista de audio sincronizada.');
+  if (!fs.existsSync(masterClipPath) || fs.statSync(masterClipPath).size === 0) {
+    throw new Error('No se pudo renderizar la escena sincronizada del video.');
   }
 
-  // Si supera 485 KB, reajusta FPS/calidad manteniendo exacta la duración y el corte
-  const reencodeWebpOnly = async (fps, quality) => {
+  // PASO 2: Exportar el audio OGG/Opus exacto desde el clip maestro renderizado
+  await runFFmpeg([
+    '-y',
+    '-threads', '1',
+    '-i', masterClipPath,
+    '-vn',
+    '-c:a', 'libopus',
+    '-b:a', '48k',
+    '-ar', '48000',
+    '-ac', '1',
+    '-application', 'audio',
+    outputOgg
+  ]);
+
+  // PASO 3: Exportar WebP animado desde el mismo clip maestro (20 FPS = 50ms exactos/frame)
+  const renderWebpFromMaster = async (fps, quality) => {
     await runFFmpeg([
       '-y',
       '-threads', '1',
-      '-ss', preSeek.toFixed(3),
-      '-i', videoPath,
-      '-ss', fineSeek.toFixed(3),
-      '-t', exactDuration.toFixed(2),
+      '-i', masterClipPath,
       '-an',
-      '-vf', buildVideoChain(fps),
+      '-vf', `fps=${fps},setpts=PTS-STARTPTS,format=yuva420p`,
       '-fps_mode', 'cfr',
       '-vcodec', 'libwebp',
       '-lossless', '0',
-      '-compression_level', '4',
+      '-compression_level', '3',
       '-q:v', String(quality),
       '-loop', '0',
-      '-preset', 'picture',
+      '-preset', 'default',
       outputWebp
     ]);
   };
 
+  await renderWebpFromMaster(20, 48);
+
   if (fs.statSync(outputWebp).size > 485 * 1024) {
-    await reencodeWebpOnly(12, 30);
+    await renderWebpFromMaster(20, 30);
   }
-  if (fs.statSync(outputWebp).size > 490 * 1024) {
-    await reencodeWebpOnly(10, 22);
+  // 10 FPS = 100ms exactos por frame en WebP (sin redondeo ni desfase de tiempo)
+  if (fs.statSync(outputWebp).size > 485 * 1024) {
+    await renderWebpFromMaster(10, 36);
   }
-  if (fs.statSync(outputWebp).size > 495 * 1024) {
-    await reencodeWebpOnly(8, 16);
+  if (fs.statSync(outputWebp).size > 492 * 1024) {
+    await renderWebpFromMaster(10, 20);
+  }
+
+  if (!fs.existsSync(outputWebp) || fs.statSync(outputWebp).size === 0) {
+    throw new Error('No se pudo generar el sticker animado WebP.');
+  }
+  if (!fs.existsSync(outputOgg) || fs.statSync(outputOgg).size === 0) {
+    throw new Error('No se pudo generar el audio sincronizado.');
   }
 
   const oggBuffer = fs.readFileSync(outputOgg);
@@ -506,9 +522,8 @@ async function createSyncedStaticStickerAndAudio({
     ? Math.max(0.5, audioInfo.duration - safeAudioStart)
     : 10;
 
-  const exactDuration = Number(
-    Math.min(10, Math.max(0.5, Number(durationSec) || 5), maxAudioAvail).toFixed(2)
-  );
+  const rawDuration = Math.min(10, Math.max(0.5, Number(durationSec) || 5), maxAudioAvail);
+  const exactDuration = Number((Math.max(0.5, Math.floor(rawDuration * 10) / 10)).toFixed(2));
 
   const spatialFilter = buildSquareCropFilter(
     cropOptions.zoom,
@@ -528,7 +543,7 @@ async function createSyncedStaticStickerAndAudio({
     outputWebp
   ]);
 
-  const preSeek = Math.max(0, Number((safeAudioStart - 2).toFixed(3)));
+  const preSeek = Math.max(0, Number((safeAudioStart - 2.5).toFixed(3)));
   const fineSeek = Number((safeAudioStart - preSeek).toFixed(3));
 
   await runFFmpeg([
@@ -536,11 +551,8 @@ async function createSyncedStaticStickerAndAudio({
     '-threads', '1',
     '-ss', preSeek.toFixed(3),
     '-i', audioPath,
-    '-ss', fineSeek.toFixed(3),
-    '-t', exactDuration.toFixed(2),
     '-vn',
-    '-map', '0:a:0',
-    '-af', `aresample=async=1:first_pts=0,asetpts=PTS-STARTPTS,atrim=0:${exactDuration}`,
+    '-af', `aresample=async=1,atrim=start=${fineSeek.toFixed(3)}:duration=${exactDuration.toFixed(2)},asetpts=PTS-STARTPTS`,
     '-c:a', 'libopus',
     '-b:a', '48k',
     '-ar', '48000',
@@ -1494,6 +1506,7 @@ app.post(
 
     const id = crypto.randomBytes(6).toString('hex');
     const downloadedVideo = path.join(TMP_DIR, `${id}_download.mp4`);
+    const masterClip = path.join(TMP_DIR, `${id}_master.mp4`);
     const outWebp = path.join(TMP_DIR, `${id}_sticker.webp`);
     const outOgg = path.join(TMP_DIR, `${id}_audio.ogg`);
 
@@ -1502,6 +1515,7 @@ app.post(
       imageFile?.path,
       audioFile?.path,
       downloadedVideo,
+      masterClip,
       outWebp,
       outOgg
     ];
@@ -1644,6 +1658,7 @@ app.post(
           audioStartSec,
           durationSec: requestedDuration,
           cropOptions,
+          masterClipPath: masterClip,
           outputWebp: outWebp,
           outputOgg: outOgg
         });
