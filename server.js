@@ -210,7 +210,7 @@ function addStickerExif(
 }
 
 // =====================================================
-// COMANDOS DEL SISTEMA Y CONVERSIÓN FFMPEG (512x512 + LIP SYNC)
+// MOTOR FFMPEG SINCRONIZADO DE ALTA PRECISIÓN (512x512)
 // =====================================================
 
 function runCommand(command, args, timeout = 120000) {
@@ -220,7 +220,7 @@ function runCommand(command, args, timeout = 120000) {
       args,
       {
         timeout,
-        maxBuffer: 10 * 1024 * 1024,
+        maxBuffer: 15 * 1024 * 1024,
         windowsHide: true
       },
       (error, stdout, stderr) => {
@@ -252,88 +252,264 @@ function cleanupFiles(files) {
   }
 }
 
+async function probeMedia(filePath) {
+  try {
+    const { stdout } = await runCommand(
+      'ffprobe',
+      [
+        '-v', 'error',
+        '-show_entries', 'format=duration:stream=codec_type',
+        '-of', 'json',
+        filePath
+      ],
+      20000
+    );
+    const info = JSON.parse(stdout || '{}');
+    const duration = Math.max(0, parseFloat(info.format?.duration) || 0);
+    const hasAudio = Array.isArray(info.streams)
+      ? info.streams.some(s => s.codec_type === 'audio')
+      : true;
+    return { duration, hasAudio };
+  } catch (_) {
+    return { duration: 0, hasAudio: true };
+  }
+}
+
 function buildSquareCropFilter(zoom = 1, panX = 0.5, panY = 0.5) {
   const safeZoom = Math.min(3, Math.max(1, Number(zoom) || 1));
   const safePanX = Math.min(1, Math.max(0, Number.isFinite(Number(panX)) ? Number(panX) : 0.5));
   const safePanY = Math.min(1, Math.max(0, Number.isFinite(Number(panY)) ? Number(panY) : 0.5));
 
-  const scaleExpr = `scale='trunc(iw*max(512/iw,512/ih)*${safeZoom.toFixed(4)}/2)*2':'trunc(ih*max(512/iw,512/ih)*${safeZoom.toFixed(4)}/2)*2':flags=fast_bilinear`;
+  const scaleExpr = `scale='trunc(iw*max(512/iw,512/ih)*${safeZoom.toFixed(4)}/2)*2':'trunc(ih*max(512/iw,512/ih)*${safeZoom.toFixed(4)}/2)*2':flags=bilinear`;
   const cropExpr = `crop=512:512:'trunc((iw-512)*${safePanX.toFixed(4)})':'trunc((ih-512)*${safePanY.toFixed(4)})'`;
   return `${scaleExpr},${cropExpr}`;
 }
 
-async function createAnimatedStickerFromVideo(
-  inputPath,
+/**
+ * Genera el sticker animado WebP 512x512 y el audio OGG/Opus en UNA SOLA PASADA
+ * con búsqueda híbrida (preSeek + fineSeek) y bloqueo exacto de reloj (PTS)
+ * para mantener sincronización perfecta de labios.
+ */
+async function createSyncedAnimatedStickerAndAudio({
+  videoPath,
+  customAudioPath = null,
+  startSec = 0,
+  audioStartSec = 0,
+  durationSec = 5,
+  cropOptions = {},
   outputWebp,
-  startSec,
-  durationSec,
-  soundSha256,
-  cropOptions = {}
-) {
-  const safeStart = Math.max(0, Number(startSec) || 0);
-  const safeDuration = Math.min(10, Math.max(1, Number(durationSec) || 5));
+  outputOgg
+}) {
+  const videoInfo = await probeMedia(videoPath);
+
+  if (!customAudioPath && !videoInfo.hasAudio) {
+    throw new Error('El video seleccionado no tiene pista de audio. Usa "Foto + Audio" o sube un video con sonido.');
+  }
+
+  const safeStart = Math.max(
+    0,
+    videoInfo.duration > 0
+      ? Math.min(Number(startSec) || 0, Math.max(0, videoInfo.duration - 0.5))
+      : Math.max(0, Number(startSec) || 0)
+  );
+
+  const maxVideoAvail = videoInfo.duration > 0
+    ? Math.max(0.5, videoInfo.duration - safeStart)
+    : 10;
+
+  let safeAudioStart = Math.max(0, Number(audioStartSec) || 0);
+  let maxAudioAvail = maxVideoAvail;
+
+  if (customAudioPath) {
+    const audioInfo = await probeMedia(customAudioPath);
+    if (!audioInfo.hasAudio) {
+      throw new Error('El archivo de audio seleccionado no es válido.');
+    }
+    if (audioInfo.duration > 0) {
+      safeAudioStart = Math.min(safeAudioStart, Math.max(0, audioInfo.duration - 0.5));
+      maxAudioAvail = Math.max(0.5, audioInfo.duration - safeAudioStart);
+    } else {
+      maxAudioAvail = 10;
+    }
+  }
+
+  const exactDuration = Number(
+    Math.min(10, Math.max(0.5, Number(durationSec) || 5), maxVideoAvail, maxAudioAvail).toFixed(2)
+  );
+
   const spatialFilter = buildSquareCropFilter(
     cropOptions.zoom,
     cropOptions.panX,
     cropOptions.panY
   );
 
-  // Prioriza FPS alto (12 -> 10 -> 9 -> 8) y baja calidad (q:v) para mantener
-  // sincronización exacta de labios y fluidez por debajo de 500 KB
-  const buildArgs = (fps, quality) => {
-    const args = ['-y', '-threads', '1'];
-    if (safeStart > 0) {
-      args.push('-ss', safeStart.toFixed(3));
-    }
-    args.push(
-      '-i', inputPath,
-      '-t', safeDuration.toFixed(3),
-      '-an',
-      '-vf', `fps=${fps},${spatialFilter},setpts=PTS-STARTPTS`,
-      '-fps_mode', 'cfr',
+  // Búsqueda híbrida: salta rápido hasta 2s antes y decodifica fotograma a fotograma
+  // hasta el milisegundo exacto para cero desfase de labios
+  const preSeek = Math.max(0, Number((safeStart - 2).toFixed(3)));
+  const fineSeek = Number((safeStart - preSeek).toFixed(3));
+
+  const buildVideoChain = fps =>
+    `fps=${fps},${spatialFilter},setpts=PTS-STARTPTS,format=yuva420p`;
+
+  const audioChain = [
+    'aresample=async=1:first_pts=0',
+    'asetpts=PTS-STARTPTS',
+    `apad=whole_dur=${exactDuration}`,
+    `atrim=0:${exactDuration}`
+  ].join(',');
+
+  if (!customAudioPath) {
+    // Una sola pasada sincronizada sobre el mismo archivo de video
+    await runFFmpeg([
+      '-y',
+      '-threads', '1',
+      '-ss', preSeek.toFixed(3),
+      '-i', videoPath,
+      '-ss', fineSeek.toFixed(3),
+      '-t', exactDuration.toFixed(2),
+      '-filter_complex',
+      `[0:v]${buildVideoChain(15)}[vout];[0:a]${audioChain}[aout]`,
+      '-map', '[vout]',
       '-vcodec', 'libwebp',
       '-lossless', '0',
       '-compression_level', '3',
-      '-q:v', String(quality),
+      '-q:v', '46',
       '-loop', '0',
       '-preset', 'picture',
-      outputWebp
-    );
-    return args;
-  };
+      '-fps_mode', 'cfr',
+      '-an',
+      outputWebp,
+      '-map', '[aout]',
+      '-vn',
+      '-c:a', 'libopus',
+      '-b:a', '48k',
+      '-ar', '48000',
+      '-ac', '1',
+      '-application', 'audio',
+      outputOgg
+    ]);
+  } else {
+    // Una sola pasada sincronizando video externo + audio externo
+    const audioPreSeek = Math.max(0, Number((safeAudioStart - 2).toFixed(3)));
+    const audioFineSeek = Number((safeAudioStart - audioPreSeek).toFixed(3));
 
-  await runFFmpeg(buildArgs(12, 34));
+    await runFFmpeg([
+      '-y',
+      '-threads', '1',
+      '-ss', preSeek.toFixed(3),
+      '-i', videoPath,
+      '-ss', audioPreSeek.toFixed(3),
+      '-i', customAudioPath,
+      '-filter_complex',
+      `[0:v]trim=start=${fineSeek.toFixed(3)}:duration=${exactDuration.toFixed(2)},${buildVideoChain(15)}[vout];` +
+      `[1:a]atrim=start=${audioFineSeek.toFixed(3)}:duration=${exactDuration.toFixed(2)},${audioChain}[aout]`,
+      '-map', '[vout]',
+      '-vcodec', 'libwebp',
+      '-lossless', '0',
+      '-compression_level', '3',
+      '-q:v', '46',
+      '-loop', '0',
+      '-preset', 'picture',
+      '-fps_mode', 'cfr',
+      '-an',
+      outputWebp,
+      '-map', '[aout]',
+      '-vn',
+      '-c:a', 'libopus',
+      '-b:a', '48k',
+      '-ar', '48000',
+      '-ac', '1',
+      '-application', 'audio',
+      outputOgg
+    ]);
+  }
 
   if (!fs.existsSync(outputWebp) || fs.statSync(outputWebp).size === 0) {
     throw new Error('No se pudo generar el sticker animado desde el video.');
   }
+  if (!fs.existsSync(outputOgg) || fs.statSync(outputOgg).size === 0) {
+    throw new Error('No se pudo extraer la pista de audio sincronizada.');
+  }
+
+  // Si supera 485 KB, reajusta FPS/calidad manteniendo exacta la duración y el corte
+  const reencodeWebpOnly = async (fps, quality) => {
+    await runFFmpeg([
+      '-y',
+      '-threads', '1',
+      '-ss', preSeek.toFixed(3),
+      '-i', videoPath,
+      '-ss', fineSeek.toFixed(3),
+      '-t', exactDuration.toFixed(2),
+      '-an',
+      '-vf', buildVideoChain(fps),
+      '-fps_mode', 'cfr',
+      '-vcodec', 'libwebp',
+      '-lossless', '0',
+      '-compression_level', '4',
+      '-q:v', String(quality),
+      '-loop', '0',
+      '-preset', 'picture',
+      outputWebp
+    ]);
+  };
 
   if (fs.statSync(outputWebp).size > 485 * 1024) {
-    await runFFmpeg(buildArgs(10, 24));
+    await reencodeWebpOnly(12, 30);
   }
   if (fs.statSync(outputWebp).size > 490 * 1024) {
-    await runFFmpeg(buildArgs(9, 17));
+    await reencodeWebpOnly(10, 22);
   }
   if (fs.statSync(outputWebp).size > 495 * 1024) {
-    await runFFmpeg(buildArgs(8, 12));
+    await reencodeWebpOnly(8, 16);
   }
 
+  const oggBuffer = fs.readFileSync(outputOgg);
+  const soundSha256 = crypto
+    .createHash('sha256')
+    .update(oggBuffer)
+    .digest('base64');
+
   const rawWebp = fs.readFileSync(outputWebp);
-  return addStickerExif(
+  const webpBuffer = addStickerExif(
     rawWebp,
     'STICKER AUDIOS 26',
     'STICKER AUDIOS 26',
     ['🔊'],
     soundSha256
   );
+
+  return { webpBuffer, oggBuffer, exactDuration };
 }
 
-async function createStaticStickerFromImage(
-  inputPath,
+async function createSyncedStaticStickerAndAudio({
+  imagePath,
+  audioPath,
+  audioStartSec = 0,
+  durationSec = 5,
+  cropOptions = {},
   outputWebp,
-  soundSha256,
-  cropOptions = {}
-) {
+  outputOgg
+}) {
+  const audioInfo = await probeMedia(audioPath);
+  if (!audioInfo.hasAudio) {
+    throw new Error('El archivo seleccionado no tiene pista de audio.');
+  }
+
+  const safeAudioStart = Math.max(
+    0,
+    audioInfo.duration > 0
+      ? Math.min(Number(audioStartSec) || 0, Math.max(0, audioInfo.duration - 0.5))
+      : Math.max(0, Number(audioStartSec) || 0)
+  );
+
+  const maxAudioAvail = audioInfo.duration > 0
+    ? Math.max(0.5, audioInfo.duration - safeAudioStart)
+    : 10;
+
+  const exactDuration = Number(
+    Math.min(10, Math.max(0.5, Number(durationSec) || 5), maxAudioAvail).toFixed(2)
+  );
+
   const spatialFilter = buildSquareCropFilter(
     cropOptions.zoom,
     cropOptions.panX,
@@ -343,7 +519,7 @@ async function createStaticStickerFromImage(
   await runFFmpeg([
     '-y',
     '-threads', '1',
-    '-i', inputPath,
+    '-i', imagePath,
     '-vf', `${spatialFilter},format=yuva420p`,
     '-vcodec', 'libwebp',
     '-lossless', '0',
@@ -352,48 +528,50 @@ async function createStaticStickerFromImage(
     outputWebp
   ]);
 
+  const preSeek = Math.max(0, Number((safeAudioStart - 2).toFixed(3)));
+  const fineSeek = Number((safeAudioStart - preSeek).toFixed(3));
+
+  await runFFmpeg([
+    '-y',
+    '-threads', '1',
+    '-ss', preSeek.toFixed(3),
+    '-i', audioPath,
+    '-ss', fineSeek.toFixed(3),
+    '-t', exactDuration.toFixed(2),
+    '-vn',
+    '-map', '0:a:0',
+    '-af', `aresample=async=1:first_pts=0,asetpts=PTS-STARTPTS,atrim=0:${exactDuration}`,
+    '-c:a', 'libopus',
+    '-b:a', '48k',
+    '-ar', '48000',
+    '-ac', '1',
+    '-application', 'audio',
+    outputOgg
+  ]);
+
   if (!fs.existsSync(outputWebp) || fs.statSync(outputWebp).size === 0) {
     throw new Error('No se pudo convertir la imagen a sticker.');
   }
+  if (!fs.existsSync(outputOgg) || fs.statSync(outputOgg).size === 0) {
+    throw new Error('No se pudo recortar el audio.');
+  }
+
+  const oggBuffer = fs.readFileSync(outputOgg);
+  const soundSha256 = crypto
+    .createHash('sha256')
+    .update(oggBuffer)
+    .digest('base64');
 
   const rawWebp = fs.readFileSync(outputWebp);
-  return addStickerExif(
+  const webpBuffer = addStickerExif(
     rawWebp,
     'STICKER AUDIOS 26',
     'STICKER AUDIOS 26',
     ['🔊'],
     soundSha256
   );
-}
 
-async function extractAudioClipOgg(inputPath, outputOgg, startSec, durationSec) {
-  const safeStart = Math.max(0, Number(startSec) || 0);
-  const safeDuration = Math.min(10, Math.max(1, Number(durationSec) || 5));
-
-  const args = ['-y', '-threads', '1'];
-  if (safeStart > 0) {
-    args.push('-ss', safeStart.toFixed(3));
-  }
-  args.push(
-    '-i', inputPath,
-    '-t', safeDuration.toFixed(3),
-    '-vn',
-    '-map', '0:a:0',
-    '-af', 'asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0',
-    '-c:a', 'libopus',
-    '-b:a', '48k',
-    '-ar', '48000',
-    '-ac', '1',
-    outputOgg
-  );
-
-  await runFFmpeg(args);
-
-  if (!fs.existsSync(outputOgg) || fs.statSync(outputOgg).size === 0) {
-    throw new Error('El archivo seleccionado no tiene pista de audio o no se pudo extraer.');
-  }
-
-  return fs.readFileSync(outputOgg);
+  return { webpBuffer, oggBuffer, exactDuration };
 }
 
 // =====================================================
@@ -648,7 +826,8 @@ async function publishNativeSoundStickerToChannel(
     messageId: result.messageId,
     serverId: result.serverId,
     webpBytes: webpBuffer.length,
-    audioBytes: oggBuffer.length
+    audioBytes: oggBuffer.length,
+    durationSec
   });
 
   return {
@@ -1401,10 +1580,8 @@ app.post(
 
       const channelJid = await resolveChannelJid();
 
-      let webpBuffer = null;
-      let oggBuffer = null;
+      let processed;
       let isAnimated = false;
-      let finalDuration = 5;
 
       if (imageFile) {
         const ext = path.extname(imageFile.originalname || '').toLowerCase();
@@ -1412,25 +1589,16 @@ app.post(
           throw new Error('La imagen debe ser JPG, JPEG, PNG, WEBP o GIF.');
         }
 
-        finalDuration = Math.min(10, Math.max(1, requestedDuration));
-
-        oggBuffer = await extractAudioClipOgg(
-          audioFile.path,
-          outOgg,
+        isAnimated = false;
+        processed = await createSyncedStaticStickerAndAudio({
+          imagePath: imageFile.path,
+          audioPath: audioFile.path,
           audioStartSec,
-          finalDuration
-        );
-        const soundSha256 = crypto
-          .createHash('sha256')
-          .update(oggBuffer)
-          .digest('base64');
-
-        webpBuffer = await createStaticStickerFromImage(
-          imageFile.path,
-          outWebp,
-          soundSha256,
-          cropOptions
-        );
+          durationSec: requestedDuration,
+          cropOptions,
+          outputWebp: outWebp,
+          outputOgg: outOgg
+        });
       } else {
         let rawVideoPath = null;
 
@@ -1468,37 +1636,26 @@ app.post(
           rawVideoPath = await downloadVideoFromUrl(rawUrl, downloadedVideo);
         }
 
-        finalDuration = Math.min(10, Math.max(1, requestedDuration));
         isAnimated = true;
-
-        oggBuffer = await extractAudioClipOgg(
-          audioFile ? audioFile.path : rawVideoPath,
-          outOgg,
-          audioFile ? audioStartSec : startSec,
-          finalDuration
-        );
-        const soundSha256 = crypto
-          .createHash('sha256')
-          .update(oggBuffer)
-          .digest('base64');
-
-        webpBuffer = await createAnimatedStickerFromVideo(
-          rawVideoPath,
-          outWebp,
+        processed = await createSyncedAnimatedStickerAndAudio({
+          videoPath: rawVideoPath,
+          customAudioPath: audioFile ? audioFile.path : null,
           startSec,
-          finalDuration,
-          soundSha256,
-          cropOptions
-        );
+          audioStartSec,
+          durationSec: requestedDuration,
+          cropOptions,
+          outputWebp: outWebp,
+          outputOgg: outOgg
+        });
       }
 
       const publication = sendQueue.then(() =>
         publishNativeSoundStickerToChannel(
           channelJid,
-          webpBuffer,
-          oggBuffer,
+          processed.webpBuffer,
+          processed.oggBuffer,
           isAnimated,
-          finalDuration
+          processed.exactDuration
         )
       );
 
@@ -1513,7 +1670,7 @@ app.post(
 
       return res.json({
         ok: true,
-        message: `Sticker con sonido (${finalDuration}s) publicado en el canal.`,
+        message: `Sticker con sonido sincronizado (${processed.exactDuration}s) publicado en el canal.`,
         messageId: result.messageId,
         channelUrl: getPublicChannelUrl(),
         isCreator,
