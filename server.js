@@ -21,6 +21,7 @@ const BOT_PHONE = (process.env.PHONE_NUMBER || '').replace(/\D/g, '');
 const RAW_CHANNEL = (process.env.CHANNEL_JID || process.env.CHANNEL_URL || '').trim();
 const CREATOR_KEY = (process.env.CREATOR_KEY || process.env.ADMIN_KEY || 'STICKER26VIP').trim();
 const DAILY_USER_LIMIT = 4;
+const MAX_STICKER_SECONDS = 20;
 const TMP_DIR = path.join(__dirname, 'tmp');
 
 fs.mkdirSync(TMP_DIR, { recursive: true });
@@ -47,8 +48,18 @@ let retryTimer = null;
 let sendQueue = Promise.resolve();
 let httpServer = null;
 
-// Cache temporal de videos descargados desde URL para previsualizar y recortar
+// Cache temporal de videos descargados desde URL y progreso de trabajos
 const previewCache = new Map();
+const jobProgress = new Map();
+
+function setJobProgress(jobId, percent, stage) {
+  if (!jobId || !/^[a-f0-9]{12,32}$/.test(jobId)) return;
+  jobProgress.set(jobId, {
+    percent: Math.min(100, Math.max(0, Math.round(percent))),
+    stage: String(stage || 'Procesando...'),
+    updatedAt: Date.now()
+  });
+}
 
 setInterval(() => {
   const now = Date.now();
@@ -58,7 +69,12 @@ setInterval(() => {
       previewCache.delete(id);
     }
   }
-}, 5 * 60 * 1000);
+  for (const [jobId, info] of jobProgress.entries()) {
+    if (now - info.updatedAt > 5 * 60 * 1000) {
+      jobProgress.delete(jobId);
+    }
+  }
+}, 2 * 60 * 1000);
 
 function getPublicChannelUrl() {
   if (!RAW_CHANNEL) return '';
@@ -210,10 +226,10 @@ function addStickerExif(
 }
 
 // =====================================================
-// MOTOR DE RENDERIZADO SINCRONIZADO (VIDEO + AUDIO JUNTOS)
+// MOTOR DE RENDERIZADO SINCRONIZADO (HASTA 20 SEGUNDOS)
 // =====================================================
 
-function runCommand(command, args, timeout = 120000) {
+function runCommand(command, args, timeout = 180000) {
   return new Promise((resolve, reject) => {
     execFile(
       command,
@@ -237,7 +253,7 @@ function runCommand(command, args, timeout = 120000) {
   });
 }
 
-const runFFmpeg = args => runCommand('ffmpeg', args, 120000);
+const runFFmpeg = args => runCommand('ffmpeg', args, 180000);
 
 function cleanupFiles(files) {
   for (const file of files) {
@@ -285,12 +301,6 @@ function buildSquareCropFilter(zoom = 1, panX = 0.5, panY = 0.5) {
   return `${scaleExpr},${cropExpr}`;
 }
 
-/**
- * 1. Renderiza primero un clip maestro MP4 512x512 a 20 FPS constantes (50ms exactos/frame)
- *    recortando video y audio sobre la MISMA línea de tiempo (trim/atrim antes de setpts).
- * 2. Exporta el WebP animado (50ms o 100ms exactos por frame) y el audio OGG/Opus
- *    directamente desde ese clip maestro ya sincronizado.
- */
 async function createSyncedAnimatedStickerAndAudio({
   videoPath,
   customAudioPath = null,
@@ -300,8 +310,10 @@ async function createSyncedAnimatedStickerAndAudio({
   cropOptions = {},
   masterClipPath,
   outputWebp,
-  outputOgg
+  outputOgg,
+  jobId = null
 }) {
+  setJobProgress(jobId, 28, 'Analizando duración y pista de audio...');
   const videoInfo = await probeMedia(videoPath);
 
   if (!customAudioPath && !videoInfo.hasAudio) {
@@ -317,7 +329,7 @@ async function createSyncedAnimatedStickerAndAudio({
 
   const maxVideoAvail = videoInfo.duration > 0
     ? Math.max(0.5, videoInfo.duration - safeStart)
-    : 10;
+    : MAX_STICKER_SECONDS;
 
   let safeAudioStart = Math.max(0, Number(audioStartSec) || 0);
   let maxAudioAvail = maxVideoAvail;
@@ -331,13 +343,18 @@ async function createSyncedAnimatedStickerAndAudio({
       safeAudioStart = Math.min(safeAudioStart, Math.max(0, audioInfo.duration - 0.5));
       maxAudioAvail = Math.max(0.5, audioInfo.duration - safeAudioStart);
     } else {
-      maxAudioAvail = 10;
+      maxAudioAvail = MAX_STICKER_SECONDS;
     }
   }
 
-  // Redondear a múltiplos de 0.10s para que coincidan exactos con 20 FPS (50ms) y 10 FPS (100ms)
-  const rawDuration = Math.min(10, Math.max(0.5, Number(durationSec) || 5), maxVideoAvail, maxAudioAvail);
-  const exactDuration = Number((Math.max(0.5, Math.floor(rawDuration * 10) / 10)).toFixed(2));
+  // Múltiplos de 0.20s para coincidir exactos con 20 FPS (50ms), 10 FPS (100ms) y 5 FPS (200ms)
+  const rawDuration = Math.min(
+    MAX_STICKER_SECONDS,
+    Math.max(0.5, Number(durationSec) || 5),
+    maxVideoAvail,
+    maxAudioAvail
+  );
+  const exactDuration = Number((Math.max(0.5, Math.floor(rawDuration * 5) / 5)).toFixed(2));
 
   const spatialFilter = buildSquareCropFilter(
     cropOptions.zoom,
@@ -346,6 +363,8 @@ async function createSyncedAnimatedStickerAndAudio({
   );
 
   // PASO 1: Renderizar clip maestro 512x512 sincronizado (20 FPS CFR + audio bloqueado)
+  setJobProgress(jobId, 40, `Renderizando escena de ${exactDuration}s y sincronizando audio...`);
+
   const preSeek = Math.max(0, Number((safeStart - 2.5).toFixed(3)));
   const fineSeek = Number((safeStart - preSeek).toFixed(3));
 
@@ -377,7 +396,7 @@ async function createSyncedAnimatedStickerAndAudio({
       '-map', '[aout]',
       '-c:v', 'libx264',
       '-preset', 'ultrafast',
-      '-crf', '20',
+      '-crf', '21',
       '-r', '20',
       '-pix_fmt', 'yuv420p',
       '-c:a', 'aac',
@@ -411,7 +430,7 @@ async function createSyncedAnimatedStickerAndAudio({
       '-map', '[aout]',
       '-c:v', 'libx264',
       '-preset', 'ultrafast',
-      '-crf', '20',
+      '-crf', '21',
       '-r', '20',
       '-pix_fmt', 'yuv420p',
       '-c:a', 'aac',
@@ -427,6 +446,7 @@ async function createSyncedAnimatedStickerAndAudio({
   }
 
   // PASO 2: Exportar el audio OGG/Opus exacto desde el clip maestro renderizado
+  setJobProgress(jobId, 62, 'Codificando pista de audio Opus...');
   await runFFmpeg([
     '-y',
     '-threads', '1',
@@ -440,7 +460,8 @@ async function createSyncedAnimatedStickerAndAudio({
     outputOgg
   ]);
 
-  // PASO 3: Exportar WebP animado desde el mismo clip maestro (20 FPS = 50ms exactos/frame)
+  // PASO 3: Exportar WebP animado desde el clip maestro usando divisores exactos de 1000ms
+  setJobProgress(jobId, 76, 'Generando sticker animado 512×512...');
   const renderWebpFromMaster = async (fps, quality) => {
     await runFFmpeg([
       '-y',
@@ -459,17 +480,31 @@ async function createSyncedAnimatedStickerAndAudio({
     ]);
   };
 
-  await renderWebpFromMaster(20, 48);
-
-  if (fs.statSync(outputWebp).size > 485 * 1024) {
-    await renderWebpFromMaster(20, 30);
-  }
-  // 10 FPS = 100ms exactos por frame en WebP (sin redondeo ni desfase de tiempo)
-  if (fs.statSync(outputWebp).size > 485 * 1024) {
+  if (exactDuration <= 10) {
+    await renderWebpFromMaster(20, 46);
+    if (fs.statSync(outputWebp).size > 485 * 1024) {
+      setJobProgress(jobId, 83, 'Ajustando peso del sticker para WhatsApp...');
+      await renderWebpFromMaster(20, 28);
+    }
+    if (fs.statSync(outputWebp).size > 485 * 1024) {
+      await renderWebpFromMaster(10, 34);
+    }
+    if (fs.statSync(outputWebp).size > 492 * 1024) {
+      await renderWebpFromMaster(10, 20);
+    }
+  } else {
+    // Clips de 10.2s a 20s: 10 FPS (100ms), 8 FPS (125ms) o 5 FPS (200ms) exactos
     await renderWebpFromMaster(10, 36);
-  }
-  if (fs.statSync(outputWebp).size > 492 * 1024) {
-    await renderWebpFromMaster(10, 20);
+    if (fs.statSync(outputWebp).size > 485 * 1024) {
+      setJobProgress(jobId, 83, 'Optimizando sticker largo (< 500 KB)...');
+      await renderWebpFromMaster(10, 22);
+    }
+    if (fs.statSync(outputWebp).size > 488 * 1024) {
+      await renderWebpFromMaster(8, 22);
+    }
+    if (fs.statSync(outputWebp).size > 494 * 1024) {
+      await renderWebpFromMaster(5, 20);
+    }
   }
 
   if (!fs.existsSync(outputWebp) || fs.statSync(outputWebp).size === 0) {
@@ -479,6 +514,7 @@ async function createSyncedAnimatedStickerAndAudio({
     throw new Error('No se pudo generar el audio sincronizado.');
   }
 
+  setJobProgress(jobId, 89, 'Vinculando firma de audio al sticker...');
   const oggBuffer = fs.readFileSync(outputOgg);
   const soundSha256 = crypto
     .createHash('sha256')
@@ -504,8 +540,10 @@ async function createSyncedStaticStickerAndAudio({
   durationSec = 5,
   cropOptions = {},
   outputWebp,
-  outputOgg
+  outputOgg,
+  jobId = null
 }) {
+  setJobProgress(jobId, 30, 'Analizando imagen y pista de audio...');
   const audioInfo = await probeMedia(audioPath);
   if (!audioInfo.hasAudio) {
     throw new Error('El archivo seleccionado no tiene pista de audio.');
@@ -520,10 +558,14 @@ async function createSyncedStaticStickerAndAudio({
 
   const maxAudioAvail = audioInfo.duration > 0
     ? Math.max(0.5, audioInfo.duration - safeAudioStart)
-    : 10;
+    : MAX_STICKER_SECONDS;
 
-  const rawDuration = Math.min(10, Math.max(0.5, Number(durationSec) || 5), maxAudioAvail);
-  const exactDuration = Number((Math.max(0.5, Math.floor(rawDuration * 10) / 10)).toFixed(2));
+  const rawDuration = Math.min(
+    MAX_STICKER_SECONDS,
+    Math.max(0.5, Number(durationSec) || 5),
+    maxAudioAvail
+  );
+  const exactDuration = Number((Math.max(0.5, Math.floor(rawDuration * 5) / 5)).toFixed(2));
 
   const spatialFilter = buildSquareCropFilter(
     cropOptions.zoom,
@@ -531,6 +573,7 @@ async function createSyncedStaticStickerAndAudio({
     cropOptions.panY
   );
 
+  setJobProgress(jobId, 50, 'Encuadrando imagen a 512×512...');
   await runFFmpeg([
     '-y',
     '-threads', '1',
@@ -543,6 +586,7 @@ async function createSyncedStaticStickerAndAudio({
     outputWebp
   ]);
 
+  setJobProgress(jobId, 72, `Recortando audio de ${exactDuration}s...`);
   const preSeek = Math.max(0, Number((safeAudioStart - 2.5).toFixed(3)));
   const fineSeek = Number((safeAudioStart - preSeek).toFixed(3));
 
@@ -568,6 +612,7 @@ async function createSyncedStaticStickerAndAudio({
     throw new Error('No se pudo recortar el audio.');
   }
 
+  setJobProgress(jobId, 88, 'Vinculando firma de audio al sticker...');
   const oggBuffer = fs.readFileSync(outputOgg);
   const soundSha256 = crypto
     .createHash('sha256')
@@ -733,12 +778,14 @@ async function publishNativeSoundStickerToChannel(
   webpBuffer,
   oggBuffer,
   isAnimated,
-  durationSec
+  durationSec,
+  jobId = null
 ) {
   if (!sock || !botConnected) {
     throw new Error('El bot perdió la conexión con WhatsApp.');
   }
 
+  setJobProgress(jobId, 93, 'Subiendo sticker y audio a WhatsApp...');
   const baileys = await getBaileys();
   const proto = baileys.proto || baileys.default?.proto;
   const prepMedia =
@@ -790,6 +837,7 @@ async function publishNativeSoundStickerToChannel(
     seconds: Math.max(1, Math.round(Number(durationSec) || 5))
   };
 
+  setJobProgress(jobId, 98, 'Publicando en STICKER AUDIOS 26...');
   const wirePure134 = buildNativeSoundStickerWireBytes(
     proto,
     stickerMessageObj,
@@ -1290,7 +1338,7 @@ async function startWhatsAppBot(usePairingCode = false, forceClean = false) {
 }
 
 // =====================================================
-// ESTADO DEL BOT Y CUOTA DIARIA
+// ESTADO DEL BOT, CUOTA DIARIA Y PROGRESO EN VIVO
 // =====================================================
 
 app.get('/health', async (req, res) => {
@@ -1316,7 +1364,24 @@ app.get('/health', async (req, res) => {
     statusMessage,
     isCreator,
     dailyLimit: DAILY_USER_LIMIT,
+    maxSeconds: MAX_STICKER_SECONDS,
     remainingToday
+  });
+});
+
+app.get('/api/progress/:jobId', (req, res) => {
+  const jobId = String(req.params.jobId || '');
+  if (!/^[a-f0-9]{12,32}$/.test(jobId)) {
+    return res.status(400).json({ ok: false });
+  }
+  const info = jobProgress.get(jobId) || {
+    percent: 10,
+    stage: 'Subiendo archivo al servidor...'
+  };
+  return res.json({
+    ok: true,
+    percent: info.percent,
+    stage: info.stage
   });
 });
 
@@ -1492,14 +1557,25 @@ setInterval(check,2000);
 // CREAR Y PUBLICAR STICKER CON SONIDO NATIVO EN EL CANAL
 // =====================================================
 
+function trackUploadStart(req, res, next) {
+  const jobId = String(req.headers['x-job-id'] || '').trim();
+  if (/^[a-f0-9]{12,32}$/.test(jobId)) {
+    req.jobId = jobId;
+    setJobProgress(jobId, 10, 'Subiendo archivo al servidor...');
+  }
+  next();
+}
+
 app.post(
   '/api/create',
+  trackUploadStart,
   upload.fields([
     { name: 'video', maxCount: 1 },
     { name: 'image', maxCount: 1 },
     { name: 'audio', maxCount: 1 }
   ]),
   async (req, res) => {
+    const jobId = req.jobId || String(req.body?.jobId || '').trim() || null;
     const videoFile = req.files?.video?.[0] || null;
     const imageFile = req.files?.image?.[0] || null;
     const audioFile = req.files?.audio?.[0] || null;
@@ -1521,6 +1597,8 @@ app.post(
     ];
 
     try {
+      setJobProgress(jobId, 15, 'Validando solicitud y conexión...');
+
       if (!botConnected || !sock) {
         return res.status(503).json({
           error:
@@ -1611,7 +1689,8 @@ app.post(
           durationSec: requestedDuration,
           cropOptions,
           outputWebp: outWebp,
-          outputOgg: outOgg
+          outputOgg: outOgg,
+          jobId
         });
       } else {
         let rawVideoPath = null;
@@ -1647,6 +1726,7 @@ app.post(
           previewCache.delete(previewId);
           temporaryFiles.push(rawVideoPath);
         } else if (hasUrl) {
+          setJobProgress(jobId, 20, 'Descargando video desde la URL...');
           rawVideoPath = await downloadVideoFromUrl(rawUrl, downloadedVideo);
         }
 
@@ -1660,7 +1740,8 @@ app.post(
           cropOptions,
           masterClipPath: masterClip,
           outputWebp: outWebp,
-          outputOgg: outOgg
+          outputOgg: outOgg,
+          jobId
         });
       }
 
@@ -1670,7 +1751,8 @@ app.post(
           processed.webpBuffer,
           processed.oggBuffer,
           isAnimated,
-          processed.exactDuration
+          processed.exactDuration,
+          jobId
         )
       );
 
@@ -1683,6 +1765,8 @@ app.post(
         remainingToday = updated.remaining;
       }
 
+      setJobProgress(jobId, 100, '¡Listo! Sticker enviado al canal.');
+
       return res.json({
         ok: true,
         message: `Sticker con sonido sincronizado (${processed.exactDuration}s) publicado en el canal.`,
@@ -1693,6 +1777,7 @@ app.post(
         remainingToday
       });
     } catch (error) {
+      if (jobId) jobProgress.delete(jobId);
       console.error('ERROR PUBLICANDO:', error.stack || error.message);
       return res.status(500).json({
         error: error.message || 'No se pudo publicar el sticker con audio.'
