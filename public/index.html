@@ -863,9 +863,78 @@
     }
 
     .btn-primary:disabled {
-      opacity: 0.5;
+      opacity: 0.65;
       cursor: not-allowed;
       box-shadow: none;
+    }
+
+    /* BARRA VISUAL DE PROGRESO (10% -> 40% -> 99% -> LISTO) */
+    .progress-card {
+      margin-top: 14px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 16px;
+      padding: 14px 16px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .progress-card.done {
+      border-color: rgba(34, 197, 94, 0.55);
+      background: rgba(20, 83, 45, 0.35);
+    }
+
+    .progress-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+
+    .progress-stage {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+
+    .progress-pct {
+      font-variant-numeric: tabular-nums;
+      font-size: 0.95rem;
+      font-weight: 900;
+      color: #4ade80;
+      background: rgba(34, 197, 94, 0.14);
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      white-space: nowrap;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 11px;
+      background: #020617;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #3b82f6, #22c55e, #4ade80);
+      transition: width 0.35s ease;
+      box-shadow: 0 0 12px rgba(34, 197, 94, 0.5);
+    }
+
+    .progress-sub {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 7px;
+      font-size: 0.72rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
     }
 
     /* MENSAJES DE ESTADO */
@@ -966,7 +1035,7 @@
       <div class="nav-logo">🔊</div>
       <div>
         <div class="nav-title">STICKER AUDIOS 26</div>
-        <div class="nav-sub">Stickers con sonido real • 512×512</div>
+        <div class="nav-sub">Stickers con sonido real • Hasta 20s</div>
       </div>
     </a>
 
@@ -985,7 +1054,7 @@
     <h1>Crea <span>Stickers con Audio</span> y publícalos directo en el canal</h1>
     <p>
       Convierte tus videos favoritos, enlaces de redes sociales o una foto con audio en
-      <strong>stickers animados 512×512 con sonido sincronizado</strong> listos para guardar y compartir en WhatsApp.
+      <strong>stickers 512×512 de hasta 20 segundos con sonido sincronizado</strong> listos para guardar y compartir en WhatsApp.
     </p>
     <div class="hero-buttons">
       <a href="#crear-studio" class="btn-hero-create" onclick="enfocarCreador()">
@@ -1009,12 +1078,12 @@
       <div class="step-card">
         <div class="step-num">2</div>
         <h3>Encuadra y recorta</h3>
-        <p>Mueve y haz zoom dentro del cuadro real <strong>512×512</strong> y marca el inicio y fin en la línea de tiempo.</p>
+        <p>Mueve y haz zoom dentro del cuadro real <strong>512×512</strong> y marca hasta <strong>20 segundos</strong>.</p>
       </div>
       <div class="step-card">
         <div class="step-num">3</div>
         <h3>Envía a STICKER AUDIOS 26</h3>
-        <p>Pulsa crear y tu sticker se publicará al instante con audio sincronizado en nuestro canal.</p>
+        <p>Pulsa crear y observa el progreso en vivo hasta que tu sticker quede publicado en el canal.</p>
       </div>
     </div>
   </section>
@@ -1025,7 +1094,7 @@
 
       <div class="card-header">
         <h2>Crear Sticker con Sonido</h2>
-        <span>Formato 512×512</span>
+        <span>Máx. 20s • 512×512</span>
       </div>
 
       <div class="tabs">
@@ -1072,7 +1141,7 @@
         <!-- EDITOR CON VISOR REAL 512x512 + LÍNEA DE TIEMPO -->
         <div id="videoEditor" class="editor-box hidden">
           <div class="editor-top">
-            <span>✂️ Encuadra y marca tu escena (máx. 10s)</span>
+            <span>✂️ Encuadra y marca tu escena (máx. 20s)</span>
             <button type="button" class="btn-ghost" onclick="limpiarVideoEditor()">Quitar</button>
           </div>
 
@@ -1132,7 +1201,7 @@
             </div>
             <div>
               <label for="endSec">Fin sticker (seg)</label>
-              <input type="number" id="endSec" min="0.5" step="0.1" value="10" oninput="onEndInputChange()" />
+              <input type="number" id="endSec" min="0.5" step="0.1" value="20" oninput="onEndInputChange()" />
             </div>
           </div>
 
@@ -1149,7 +1218,7 @@
           </div>
 
           <div class="summary-chip" id="clipSummary">
-            Recorte marcado: 0.0s → 10.0s (Duración: 10.0s)
+            Recorte marcado: 0.0s → 20.0s (Duración: 20.0s)
           </div>
         </div>
 
@@ -1193,7 +1262,7 @@
 
         <div id="audioEditor" class="editor-box hidden">
           <div class="editor-top">
-            <span>✂️ Recortar audio (máx. 10s)</span>
+            <span>✂️ Recortar audio (máx. 20s)</span>
           </div>
           <audio id="audioPlayer" controls></audio>
 
@@ -1204,7 +1273,7 @@
             </div>
             <div>
               <label for="audioEndSec">Fin (seg)</label>
-              <input type="number" id="audioEndSec" min="0.5" step="0.1" value="10" oninput="onAudioEndInputChange()" />
+              <input type="number" id="audioEndSec" min="0.5" step="0.1" value="20" oninput="onAudioEndInputChange()" />
             </div>
           </div>
 
@@ -1218,7 +1287,7 @@
           </div>
 
           <div class="summary-chip" id="audioSummary">
-            Audio: 0.0s → 10.0s (10.0s)
+            Audio: 0.0s → 20.0s (20.0s)
           </div>
         </div>
 
@@ -1232,6 +1301,21 @@
       >
         ✨ Crear y Enviar a STICKER AUDIOS 26
       </button>
+
+      <!-- BARRA VISUAL DE PROGRESO (10% -> 40% -> 99% -> LISTO) -->
+      <div id="progressCard" class="progress-card hidden">
+        <div class="progress-top">
+          <span class="progress-stage" id="progressStage">Preparando envío...</span>
+          <span class="progress-pct" id="progressPct">10%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <div class="progress-sub">
+          <span id="progressStepHint">Sincronizando video y audio 512×512</span>
+          <span id="progressEta">~15s restantes</span>
+        </div>
+      </div>
 
       <div id="resultMsg" class="msg"></div>
 
@@ -1253,7 +1337,7 @@
 </div>
 
 <script>
-  const MAX_STICKER_SECONDS = 10;
+  const MAX_STICKER_SECONDS = 20;
   const VIEWPORT_SIZE = 256;
 
   let mode = 'video';
@@ -1280,6 +1364,12 @@
     localStorage.setItem('sticker_creator_key', creatorKey);
   }
 
+  function generateJobId() {
+    const bytes = new Uint8Array(8);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  }
+
   function formatTime(sec) {
     const s = Math.max(0, Number(sec) || 0);
     const mins = Math.floor(s / 60);
@@ -1302,6 +1392,7 @@
     $('boxVideo').classList.toggle('hidden', m !== 'video');
     $('boxCombo').classList.toggle('hidden', m !== 'combo');
     clearMessage();
+    $('progressCard').classList.add('hidden');
   }
 
   function showMessage(message, type) {
@@ -1499,7 +1590,7 @@
   setupViewportDrag('imageViewport', 'image');
 
   // =====================================================
-  // LÍNEA DE TIEMPO Y CÁLCULO DE RANGO INICIO -> FIN
+  // LÍNEA DE TIEMPO Y CÁLCULO DE RANGO INICIO -> FIN (20s)
   // =====================================================
 
   function updateTimelineUI(currentTimeSec) {
@@ -1697,6 +1788,7 @@
 
   function cargarVideoGaleria(input) {
     clearMessage();
+    $('progressCard').classList.add('hidden');
     const file = input.files && input.files[0];
     if (!file) return;
 
@@ -1723,6 +1815,7 @@
 
   async function cargarVideoUrl() {
     clearMessage();
+    $('progressCard').classList.add('hidden');
     const url = $('videoUrl').value.trim();
     if (!url) {
       showMessage('Pega primero la URL del video.', 'err');
@@ -1880,7 +1973,7 @@
   }
 
   // =====================================================
-  // EDITOR FOTO + AUDIO
+  // EDITOR FOTO + AUDIO (HASTA 20s)
   // =====================================================
 
   function previsualizarImagen(input) {
@@ -1917,7 +2010,7 @@
     ap.src = objectAudioUrl;
     $('audioEditor').classList.remove('hidden');
     $('audioStartSec').value = '0.0';
-    $('audioEndSec').value = '10.0';
+    $('audioEndSec').value = String(MAX_STICKER_SECONDS.toFixed(1));
     syncAudioInputsFromRange(getAudioRange());
 
     ap.ontimeupdate = () => {
@@ -1963,6 +2056,30 @@
   }
 
   // =====================================================
+  // CONTROL VISUAL DE PROGRESO (10% -> 40% -> 99% -> LISTO)
+  // =====================================================
+
+  function setProgressUI(percent, stageText, etaSec = null, isDone = false) {
+    const card = $('progressCard');
+    card.classList.remove('hidden');
+    card.classList.toggle('done', isDone);
+
+    const pct = Math.min(100, Math.max(0, Math.round(percent)));
+    $('progressPct').textContent = isDone ? '100% ✓' : `${pct}%`;
+    $('progressFill').style.width = `${pct}%`;
+    $('progressStage').textContent = stageText;
+
+    if (isDone) {
+      $('progressEta').textContent = '¡Listo, enviado!';
+      $('progressStepHint').textContent = 'Publicado en STICKER AUDIOS 26';
+    } else if (etaSec !== null && etaSec > 0) {
+      $('progressEta').textContent = `~${Math.ceil(etaSec)}s restantes`;
+    } else {
+      $('progressEta').textContent = 'Casi listo...';
+    }
+  }
+
+  // =====================================================
   // PUBLICAR EN EL CANAL
   // =====================================================
 
@@ -1976,15 +2093,21 @@
       return;
     }
 
+    const jobId = generateJobId();
     const fd = new FormData();
+    fd.append('jobId', jobId);
+
     if (creatorKey) {
       fd.append('creatorKey', creatorKey);
     }
+
+    let estimatedTotalSec = 14;
 
     if (mode === 'video') {
       const url = $('videoUrl').value.trim();
       const video = $('videoFile').files[0];
       const r = getVideoRange();
+      estimatedTotalSec = Math.max(10, Math.round(r.duration * 1.15) + 5);
 
       if (url && video) {
         showMessage('Utiliza solamente una opción: URL o video de galería.', 'err');
@@ -2028,6 +2151,7 @@
       const img = $('imageFile').files[0];
       const aud = $('audioFile').files[0];
       const r = getAudioRange();
+      estimatedTotalSec = 9;
 
       if (!img || !aud) {
         showMessage('Selecciona tanto una imagen como un audio.', 'err');
@@ -2051,17 +2175,47 @@
     isSending = true;
     const btn = $('sendBtn');
     btn.disabled = true;
-    btn.textContent = '⏳ Sincronizando y enviando...';
 
-    showMessage(
-      'Creando sticker 512×512 con audio sincronizado y enviándolo a STICKER AUDIOS 26...',
-      'loading'
-    );
+    let displayPct = 10;
+    let targetPct = 15;
+    let currentStage = 'Subiendo archivo al servidor...';
+    const startedAt = Date.now();
+
+    setProgressUI(10, currentStage, estimatedTotalSec, false);
+    btn.textContent = '⏳ Convirtiendo y enviando... 10%';
+
+    // Consulta el progreso real del backend cada 650ms
+    const pollTimer = setInterval(async () => {
+      try {
+        const pr = await fetch(`/api/progress/${jobId}`, { cache: 'no-store' });
+        if (pr.ok) {
+          const pd = await pr.json();
+          if (pd.ok && typeof pd.percent === 'number') {
+            targetPct = Math.max(targetPct, pd.percent);
+            if (pd.stage) currentStage = pd.stage;
+          }
+        }
+      } catch (_) {}
+    }, 650);
+
+    // Suaviza visualmente el avance y actualiza el tiempo estimado restante
+    const visualTimer = setInterval(() => {
+      if (displayPct < targetPct) {
+        displayPct = Math.min(targetPct, displayPct + 2);
+      } else if (displayPct < 96) {
+        displayPct = Math.min(96, displayPct + 0.6);
+      }
+      const elapsedSec = (Date.now() - startedAt) / 1000;
+      const eta = Math.max(1, estimatedTotalSec - elapsedSec);
+      const rounded = Math.round(displayPct);
+      setProgressUI(rounded, currentStage, eta, false);
+      btn.textContent = `⏳ Convirtiendo y enviando... ${rounded}%`;
+    }, 300);
 
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 180000);
-      const headers = {};
+      const timeout = setTimeout(() => controller.abort(), 210000);
+      const headers = { 'x-job-id': jobId };
       if (creatorKey) headers['x-creator-key'] = creatorKey;
 
       let res;
@@ -2080,6 +2234,12 @@
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'No se pudo publicar el contenido.');
       }
+
+      clearInterval(pollTimer);
+      clearInterval(visualTimer);
+
+      setProgressUI(100, '¡Listo! Sticker enviado a STICKER AUDIOS 26', 0, true);
+      btn.textContent = '✅ ¡Listo, enviado! (100%)';
 
       updateQuotaUI(data.isCreator, data.remainingToday, data.dailyLimit);
 
@@ -2115,7 +2275,18 @@
       $('audioDropLabel').textContent = '🎵 Seleccionar archivo de audio';
       $('imageCropBox').classList.add('hidden');
       $('audioEditor').classList.add('hidden');
+
+      setTimeout(() => {
+        if (!isSending) {
+          btn.textContent = '✨ Crear y Enviar a STICKER AUDIOS 26';
+        }
+      }, 3500);
     } catch (err) {
+      clearInterval(pollTimer);
+      clearInterval(visualTimer);
+      $('progressCard').classList.add('hidden');
+      btn.textContent = '✨ Crear y Enviar a STICKER AUDIOS 26';
+
       const message = err.name === 'AbortError'
         ? 'La solicitud tardó demasiado. Revisa el canal antes de reintentar.'
         : err.message;
@@ -2123,7 +2294,6 @@
     } finally {
       isSending = false;
       btn.disabled = false;
-      btn.textContent = '✨ Crear y Enviar a STICKER AUDIOS 26';
       checkBot();
     }
   }
